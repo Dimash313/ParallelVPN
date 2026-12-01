@@ -1,10 +1,20 @@
 import { icon } from '../../packages/ui/icons.mjs';
 import { mountGeometry } from '../../packages/motion/geometry.mjs';
 import { languages, languageCodes, translate, formatDate, formatNumber } from './locale.mjs';
-import { demo, kinds, createDemoSession } from './demo.mjs';
+import { demo, kinds } from './demo.mjs';
+import { createFixtureSource, createResourceReader, lifecycle, scenarios } from './data.mjs';
+import { capitalize, createRecords, resourceMessages } from './records.mjs';
 import { themes, getPreferences, savePreferences, themeFor, motionState, watchAppearance } from './preferences.mjs';
 
 const tabs = ['home', 'devices', 'bonuses', 'help', 'profile'];
+const subpages = { subscription: 'subscriptionDetails', traffic: 'trafficDetails', plans: 'plans', payments: 'payments' };
+const resources = { home: ['subscription', 'traffic', 'devices'], devices: ['devices'],
+  subscription: ['subscription'], traffic: ['traffic'], plans: ['plans'], payments: ['payments'] };
+const widgets = {
+  subscription: 'subscription', subscriptionDetail: 'subscription', traffic: 'traffic', trafficDetail: 'traffic',
+  addDevice: 'devices', deviceMetric: 'devices', deviceSummary: 'devices', deviceList: 'devices',
+  planList: 'plans', paymentList: 'payments',
+};
 const root = document.documentElement;
 const main = document.querySelector('main');
 const tabList = document.querySelector('.tabs');
@@ -12,7 +22,14 @@ const dialog = document.querySelector('dialog');
 const notice = document.querySelector('#notice');
 const narrow = matchMedia('(max-width: 760px)');
 const prefs = getPreferences();
-const session = createDemoSession();
+const source = createFixtureSource();
+const availableData = new Map();
+const loading = Object.freeze({ state: 'loading' });
+const announcement = document.querySelector('#data-announcement');
+let scenario = 'default';
+let retry = false;
+let operation;
+const reader = createResourceReader(source, receiveRecord);
 let current = readRoute();
 let geometry;
 let noticeTimer;
@@ -22,14 +39,16 @@ const t = (key, values) => translate(prefs.language, key, values);
 const number = value => formatNumber(prefs.language, value);
 const date = (value, long) => formatDate(prefs.language, value, long);
 const knownCode = value => `<bdi dir="ltr">${value}</bdi>`;
+const records = createRecords(t, number, date);
+const selectedTab = () => Object.hasOwn(subpages, current) ? 'home' : current;
+const pageTitle = () => subpages[current] || current;
+const widget = name => `<div data-widget="${name}" tabindex="-1"></div>`;
+const link = (route, label, style = 'text-link') =>
+  `<a class="${style}" href="#${route}" data-route="${route}">${t(label)}</a>`;
 
 function readRoute() {
   const route = location.hash.slice(1);
-  return tabs.includes(route) ? route : 'home';
-}
-
-function addButton() {
-  return `<button class="button primary" type="button" data-action="add" ${session.available ? '' : 'disabled'}>${icon('plus')}${t('addDevice')}</button>`;
+  return tabs.includes(route) || Object.hasOwn(subpages, route) ? route : 'home';
 }
 
 function artwork(family) {
@@ -40,63 +59,51 @@ function tile(symbol) {
   return `<span class="icon-tile">${icon(symbol)}</span>`;
 }
 
-function deviceName(device) {
-  return `${t(device.kind)} ${number(device.id)}`;
-}
-
 function overview() {
-  const percent = demo.used / session.allowance * 100;
   return `<section class="hero card" aria-labelledby="plan-name">
     ${artwork('flow')}
     <div class="hero-mark" aria-hidden="true"><img class="brand mark" src="../../packages/branding/symbol-white.svg" alt="" width="33" height="24"></div>
     <div class="hero-copy">
-      <div class="entitlement">${icon('check')}${t('subscription')}</div>
-      <h2 id="plan-name"><bdi dir="ltr">${t('plan')}</bdi></h2>
-      <p class="term">${icon('calendar')} ${t('validUntil')} <time datetime="${demo.until}">${date(demo.until, true)}</time></p>
-      ${addButton()}
-      ${session.available ? '' : `<p class="capacity-note">${t('capacity')}</p>`}
+      ${widget('subscription')}
+      <div class="hero-actions">${widget('addDevice')}${link('subscription', 'subscriptionDetails', 'button secondary')}</div>
     </div>
   </section>
   <div class="card-grid">
     <section class="card metric" aria-labelledby="traffic-title">
-      <div class="card-title">${tile('activity')}<h2 id="traffic-title">${t('traffic')}</h2></div>
-      <p class="metric-value"><strong>${number(demo.used)}</strong> <span>${t('usedOf', { total: number(session.allowance) })}</span></p>
-      <div class="usage-bar" role="meter" aria-labelledby="traffic-title" aria-valuemin="0" aria-valuemax="${session.allowance}"
-        aria-valuenow="${demo.used}" aria-valuetext="${t('leftData', { value: number(session.allowance - demo.used) })}">
-        <span style="--fill:${percent}%"></span>
-      </div>
-      <div class="metric-foot"><span>${t('leftData', { value: number(session.allowance - demo.used) })}</span><span>${t('usageSnapshot', { date: date(demo.snapshot) })}</span></div>
+      ${widget('traffic')}${link('traffic', 'trafficDetails')}
     </section>
     <section class="card metric" aria-labelledby="registration-title">
-      <div class="card-title">${tile('devices')}<h2 id="registration-title">${t('registration')}</h2></div>
-      <p class="metric-value"><strong>${number(session.devices.length)}</strong> <span>${t('deviceLimit', { total: number(demo.capacity) })}</span></p>
-      <div class="slots" aria-hidden="true">${Array.from({ length: demo.capacity }, (_, i) =>
-        `<span${i < session.devices.length ? ' class="filled"' : ''}></span>`).join('')}</div>
-      <div class="metric-foot"><span>${t('slotsAvailable', { count: number(session.available) })}</span>
-        <a class="text-link" href="#devices" data-route="devices">${t('manageDevices')}</a>
-      </div>
+      ${widget('deviceMetric')}${link('devices', 'manageDevices')}
     </section>
-  </div>`;
+  </div>
+  <div class="card route-links">${link('plans', 'plans')}${link('payments', 'payments')}</div>`;
 }
 
 function devices() {
-  const rows = session.devices.map(device => `<li class="item-row">
-    ${tile(kinds[device.kind])}
-    <div class="item-copy"><strong>${deviceName(device)}</strong><span>${t('registered', { date: date(device.date, true) })}</span></div>
-    <button type="button" class="button subtle" data-action="remove" data-device="${device.id}"
-      aria-label="${t('removeDevice', { name: deviceName(device) })}">${t('remove')}</button>
-  </li>`).join('');
-  return `<section class="card sub-hero" aria-labelledby="device-count">
+  return `<section class="card sub-hero" aria-labelledby="registration-title">
     ${artwork('core')}
-    <div class="sub-copy"><h2 id="device-count">${t('registration')}</h2>
-      <p class="metric-value"><strong>${number(session.devices.length)}</strong> <span>${t('deviceLimit', { total: number(demo.capacity) })}</span></p>
-      ${addButton()}${session.available ? '' : `<p class="capacity-note">${t('capacity')}</p>`}
-    </div>
+    <div class="sub-copy">${widget('deviceSummary')}</div>
   </section>
-  <section class="card section-card" aria-labelledby="device-list-title">
-    <h2 id="device-list-title">${t('deviceList')}</h2>
-    ${rows ? `<ul class="item-list">${rows}</ul>` : `<div class="empty">${tile('devices')}<div><strong>${t('noDevices')}</strong><p>${t('noDevicesDescription')}</p></div></div>`}
-  </section>`;
+  <section class="card section-card" aria-labelledby="device-list-title" data-widget="deviceList" tabindex="-1"></section>`;
+}
+
+function subscription() {
+  return `<section class="card sub-hero" aria-labelledby="plan-name">
+    ${artwork('flow')}<div class="sub-copy">${widget('subscriptionDetail')}</div>
+  </section>
+  <div class="card route-links">${link('traffic', 'trafficDetails')}${link('plans', 'plans')}${link('payments', 'payments')}</div>`;
+}
+
+function traffic() {
+  return `<section class="card metric" aria-labelledby="traffic-title">${widget('trafficDetail')}</section>`;
+}
+
+function plans() {
+  return widget('planList');
+}
+
+function payments() {
+  return `<div class="card section-card">${widget('paymentList')}</div>`;
 }
 
 function bonuses() {
@@ -158,10 +165,59 @@ function profile() {
     <div class="settings-row switch-row"><div><label for="motion-switch">${t('motion')}</label><p id="motion-hint">${t('motionHint')}</p></div>
       <span class="switch"><input id="motion-switch" data-pref="motion" type="checkbox" role="switch" aria-describedby="motion-hint" ${prefs.motion ? 'checked' : ''}><span></span></span>
     </div>
+  </section>
+  <section class="card section-card demo-switch" aria-labelledby="demo-scenario-title">
+    <h2 id="demo-scenario-title"><label for="demo-scenario">${t('demoScenario')}</label></h2>
+    <p id="scenario-hint">${t('sampleScenarioHint')}</p>
+    <div class="field-select"><select id="demo-scenario" aria-describedby="scenario-hint">
+      ${scenarios.map(value => `<option value="${value}" ${value === scenario ? 'selected' : ''}>
+        ${t((lifecycle.includes(value) ? 'status' : 'sample') + capitalize(value))}</option>`).join('')}
+    </select>${icon('chevron')}</div>
   </section>`;
 }
 
-const screens = { home: overview, devices, bonuses, help, profile };
+const screens = { home: overview, devices, bonuses, help, profile, subscription, traffic, plans, payments };
+
+function paintRecords(resource) {
+  for (const node of main.querySelectorAll('[data-widget]')) {
+    const name = node.dataset.widget;
+    const key = widgets[name];
+    if (resource && key !== resource) continue;
+    const result = availableData.get(key) ?? loading;
+    node.setAttribute('aria-busy', String(result.state === 'loading'));
+    node.innerHTML = records[name](result);
+  }
+}
+
+function receiveRecord(resource, result) {
+  availableData.set(resource, result);
+  paintRecords(resource);
+  const keys = resources[current] ?? [];
+  if (keys.some(key => availableData.get(key)?.state === 'loading')) return;
+  announcement.textContent = keys.map(key => {
+    const outcome = availableData.get(key);
+    const message = t('data' + capitalize(outcome.state), {
+      date: outcome.asOf ? date(outcome.asOf, true) : '',
+    });
+    return t('dataUpdate', { resource: t(resourceMessages[key]), message });
+  }).join(' ');
+}
+
+function loadRecords() {
+  reader.cancel();
+  availableData.clear();
+  const keys = resources[current] ?? [];
+  announcement.textContent = keys.length ? t('dataLoading') : '';
+  for (const key of keys) availableData.set(key, loading);
+  paintRecords();
+  if (keys.length) reader.load(keys, { scenario, retry });
+}
+
+function cancelOperation() {
+  operation?.abort();
+  operation = undefined;
+}
+
 
 function languageOptions(short = false) {
   return Object.entries(languages).map(([lang, name]) =>
@@ -186,21 +242,25 @@ function paintLocale(restoreFocus) {
 }
 
 function paintPanel(enter = false) {
+  main.dataset.screen = current;
   tabList.querySelectorAll('[role="tab"]').forEach(tab => {
-    const active = tab.dataset.tab === current;
+    const active = tab.dataset.tab === selectedTab();
     tab.setAttribute('aria-selected', String(active));
     tab.tabIndex = active ? 0 : -1;
   });
   main.innerHTML = tabs.map(tab => {
-    const active = tab === current;
+    const active = tab === selectedTab();
     return `<section id="panel-${tab}" role="tabpanel" aria-labelledby="tab-${tab}" ${active ? '' : 'hidden'}>
       ${active ? `<div class="scene" data-entry="${enter}">
-        <div class="page-heading"><h1 tabindex="-1">${t(tab)}</h1><p>${t(tab + 'Description')}</p></div>
-        ${screens[tab]()}
+        <div class="page-heading">
+          ${Object.hasOwn(subpages, current) ? `<span class="route-back">${link('home', 'backOverview')}</span>` : ''}
+          <h1 tabindex="-1">${t(pageTitle())}</h1><p>${t(pageTitle() + 'Description')}</p></div>
+        ${screens[current]()}
       </div>` : ''}
     </section>`;
   }).join('');
-  document.title = `${t(current)} · ParallelVPN`;
+  document.title = `${t(pageTitle())} · ParallelVPN`;
+  paintRecords();
   updateBrand();
   drawArt();
 }
@@ -246,9 +306,15 @@ function updateAppearance() {
 
 function go(tab, { focusHeading = false, historyEntry = true } = {}) {
   if (tab === current) return;
+  reader.cancel();
+  cancelOperation();
+  if (dialog.open) dialog.close();
+  notice.replaceChildren();
+  availableData.clear();
   current = tab;
   if (historyEntry) history.pushState(null, '', '#' + tab);
   paintPanel(true);
+  loadRecords();
   window.scrollTo(0, 0);
   if (focusHeading) main.querySelector('h1').focus({ preventScroll: true });
 }
@@ -309,16 +375,19 @@ async function shareReferral(link) {
 
 function openDeviceDialog(trigger) {
   const removal = trigger.dataset.action === 'remove';
-  const device = session.devices.find(item => item.id === Number(trigger.dataset.device));
-  if (removal ? !device : !session.available) return;
+  const devices = availableData.get('devices');
+  if (!devices?.value || !['ready', 'empty'].includes(devices.state)) return;
+  const device = devices.value.items.find(item => String(item.id) === trigger.dataset.device);
+  if (removal ? !device : !devices.value.available) return;
   dialogTrigger = trigger;
   dialog.setAttribute('aria-labelledby', 'dialog-title');
   dialog.innerHTML = `<form id="device-form" data-removal="${device?.id || ''}">
-    <div class="dialog-heading"><h2 id="dialog-title">${removal ? t('removeDevice', { name: deviceName(device) }) : t('addDevice')}</h2>
+    <div class="dialog-heading"><h2 id="dialog-title">${removal ? t('removeDevice', { name: records.deviceName(device) }) : t('addDevice')}</h2>
       <button class="button icon-button" type="button" data-action="close" aria-label="${t('close')}">${icon('close')}</button></div>
     ${removal ? `<p>${t('confirmRemove')}</p>` : `<label for="kind">${t('deviceKinds')}</label>
       <div class="field-select"><select id="kind" name="kind" autofocus>${Object.keys(kinds).map(kind =>
         `<option value="${kind}">${t(kind)}</option>`).join('')}</select>${icon('chevron')}</div>`}
+    <p role="status"></p>
     <div class="dialog-actions"><button type="button" class="button secondary" data-action="close" ${removal ? 'autofocus' : ''}>${t('cancel')}</button>
       <button class="button primary">${removal ? t('remove') : t('addDevice')}</button></div>
   </form>`;
@@ -347,7 +416,15 @@ document.addEventListener('click', async event => {
   if (!trigger) return;
   const action = trigger.dataset.action;
   if (action === 'add' || action === 'remove') openDeviceDialog(trigger);
-  if (action === 'close') dialog.close();
+  if (action === 'close') {
+    cancelOperation();
+    dialog.close();
+  }
+  if (action === 'retry') {
+    trigger.closest('[data-widget]').focus({ preventScroll: true });
+    retry = true;
+    loadRecords();
+  }
   if (action === 'copy' || action === 'share') {
     const link = main.querySelector('#referral-link');
     if (!link) return;
@@ -356,27 +433,51 @@ document.addEventListener('click', async event => {
   }
 });
 
+async function mutate(form, action, payload, complete) {
+  if (operation) return;
+  const request = operation = new AbortController();
+  const button = form.querySelector('button:not([type="button"])');
+  button.disabled = true;
+  form.setAttribute('aria-busy', 'true');
+  try {
+    const result = await source.mutate(action, payload, { scenario, signal: request.signal });
+    if (operation === request && form.isConnected) complete(result);
+  } catch {
+    if (operation === request && form.isConnected) showNotice(t('writeFailed'), { success: false });
+  } finally {
+    if (operation === request) operation = undefined;
+    form.removeAttribute('aria-busy');
+    button.disabled = false;
+  }
+}
+
 document.addEventListener('submit', event => {
   const form = event.target;
   if (form.id === 'promo-form') {
     event.preventDefault();
     const input = form.elements.promo;
-    const result = session.apply(input.value);
-    const message = t(result, { code: knownCode(demo.promo), value: number(demo.bonus) });
-    form.querySelector('#promo-result').innerHTML = message;
-    input.setAttribute('aria-invalid', String(result === 'promoInvalid'));
-    if (result === 'promoSuccess') showNotice(message);
+    mutate(form, 'promo', input.value, result => {
+      const message = t(result, { code: knownCode(demo.promo), value: number(demo.bonus) });
+      form.querySelector('#promo-result').innerHTML = message;
+      input.setAttribute('aria-invalid', String(result === 'promoInvalid'));
+      if (result === 'promoSuccess') showNotice(message);
+    });
   }
   if (form.id === 'device-form') {
     event.preventDefault();
     const id = Number(form.dataset.removal);
-    const changed = id ? session.remove(id) : session.add(form.elements.kind.value);
-    dialog.close();
-    if (!changed) return;
-    paintPanel();
-    const focusTarget = main.querySelector(id ? '[data-action="remove"]' : '[data-action="add"]:enabled');
-    (focusTarget || main.querySelector('h1')).focus({ preventScroll: true });
-    showNotice(t(id ? 'removed' : 'added'));
+    mutate(form, id ? 'remove' : 'add', id || form.elements.kind.value, changed => {
+      if (!changed) {
+        dialog.querySelector('[role="status"]').textContent = t('writeFailed');
+        return;
+      }
+      dialogTrigger = undefined;
+      dialog.close();
+      const summary = main.querySelector('[data-widget="deviceSummary"]') ?? main.querySelector('h1');
+      loadRecords();
+      summary?.focus({ preventScroll: true });
+      showNotice(t(id ? 'removed' : 'added'));
+    });
   }
 });
 
@@ -386,30 +487,43 @@ document.addEventListener('input', event => {
 
 document.addEventListener('change', event => {
   const control = event.target;
+  if (control.id === 'demo-scenario' && scenarios.includes(control.value)) {
+    scenario = control.value;
+    retry = false;
+    cancelOperation();
+    loadRecords();
+    return;
+  }
   const preference = control.dataset.pref || (control.name === 'theme' ? 'theme' : '');
   if (!preference) return;
   prefs[preference] = preference === 'motion' ? control.checked : control.value;
   savePreferences(prefs);
   if (preference === 'language') {
+    cancelOperation();
+    if (dialog.open) dialog.close();
     notice.replaceChildren();
     paintLocale(control.id);
   } else updateAppearance();
 });
 
+dialog.addEventListener('cancel', cancelOperation);
 dialog.addEventListener('close', () => {
   if (dialogTrigger?.isConnected) dialogTrigger.focus();
 });
 tabList.addEventListener('keydown', selectTabWithKeys);
 tabList.addEventListener('focusout', event => {
   if (!tabList.contains(event.relatedTarget)) tabList.querySelectorAll('[role="tab"]').forEach(tab => {
-    tab.tabIndex = tab.dataset.tab === current ? 0 : -1;
+    tab.tabIndex = tab.dataset.tab === selectedTab() ? 0 : -1;
   });
 });
 const orient = () => tabList.setAttribute('aria-orientation', narrow.matches ? 'horizontal' : 'vertical');
 narrow.addEventListener('change', orient);
-window.addEventListener('hashchange', () => go(readRoute(), { historyEntry: false }));
+window.addEventListener('hashchange', () => go(readRoute(), {
+  historyEntry: false, focusHeading: main.contains(document.activeElement),
+}));
 
 root.dataset.theme = themeFor(prefs.theme);
 paintLocale();
+loadRecords();
 orient();
 watchAppearance(updateAppearance);

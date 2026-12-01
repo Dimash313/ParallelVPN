@@ -1,7 +1,7 @@
-# ParallelVPN Mini App · PARALLEL-VISUAL-002
+# ParallelVPN Mini App · PARALLEL-MINIAPP-001
 
-G02 visual prototype for [Issue #4](https://github.com/Dimash313/ParallelVPN/issues/4)
-and the [CTO revision](https://github.com/Dimash313/ParallelVPN/issues/4#issuecomment-7321773402).
+P02 synthetic user scenarios for [Issue #24](https://github.com/Dimash313/ParallelVPN/issues/24),
+based on the visual prototype integrated in [PR #6](https://github.com/Dimash313/ParallelVPN/pull/6).
 
 ## Run the prototype
 
@@ -23,11 +23,18 @@ LAN mode binds all IPv4 interfaces for a temporary development session.
 The interface requires no runtime packages. All application data is synthetic.
 The preview server provides a static development surface with no authentication.
 
-- **Overview** shows a sample subscription, expiry, a fixed traffic snapshot and registered devices.
+- **Overview** shows the supplied subscription status, usage snapshot and registered devices. Open the detail screens for subscription dates, traffic allowance, plan examples and payment history.
 - **Devices** adds or removes synthetic registrations from five demo slots.
 - **Bonuses** shows a personal example invitation link and a separate form to apply `DEMO50` once per session.
 - **Help** explains the demo subscription, devices, usage and connection scope.
-- **Profile** provides language, appearance and ambient motion controls.
+- **Profile** provides language, appearance and ambient motion controls, plus a session-only demo scenario selector.
+
+Plans and payment history are read-only examples in fictional credits. Use the
+scenario selector to explore loading, missing or stale data, unavailable data,
+an error with recovery, and the supplied subscription statuses. For
+**Read error and recovery**, open an affected screen, then use **Retry**.
+**Zero traffic used** shows a measured zero. **Unknown data** shows that
+the value is unavailable and hides the meter.
 
 The invitation URL uses the reserved `example.invalid` domain and stays
 selectable as text. Share uses the native share sheet when supported, with
@@ -36,12 +43,33 @@ and selects the full URL for manual copying. The URL wraps at narrow widths
 and stays in left-to-right order in Arabic. Sharing the fixture produces
 no referral attribution or rewards.
 
-Device and promo changes reset on reload. Local storage holds appearance,
+Device and promo changes and the selected scenario reset on reload. Local storage holds appearance,
 language and motion preferences. Auto follows an initialized Telegram bridge
 when supplied by its host, with system appearance as fallback. The standalone
 preview starts in Dark and takes its initial language from the browser, falling
 back to English. Arabic uses mirrored layout and localized numbers and dates
 with isolated LTR identifiers.
+
+## Preview data adapter
+
+`createFixtureSource()` in `data.mjs` implements the local adapter.
+The UI composes it with `createResourceReader()`. An alternative adapter
+can supply the same display-shaped methods:
+
+- `read(resource, { scenario, retry, signal })` asynchronously returns
+  `{ state, value?, asOf? }`. The resources are `subscription`,
+  `traffic`, `devices`, `plans` and `payments`. The supplied states
+  are `ready`, `empty`, `unknown`, `stale` and `unavailable`.
+  A rejected read becomes `error`. The UI supplies `loading`.
+- `mutate(action, payload, { scenario, signal })` supports
+  `add` with a device kind, `remove` with a fixture device ID and
+  `promo` with a sample code. These actions affect only the local session.
+
+The reader aborts the previous batch during navigation or retry and
+discards late results even if an adapter ignores cancellation. The UI
+renders the supplied status and values. Subscription lifecycle,
+eligibility, attribution, money movement and authorization are outside
+this display interface.
 
 ## Geometry and motion
 
@@ -91,5 +119,7 @@ The browser suite starts a disposable loopback listener and fails when
 mandatory dependencies or the expected browser are missing. Set
 `EVIDENCE_DIR` to write captures and results to a separate directory.
 The Visual workflow tests the pull request HEAD and uploads artifacts named
-for that SHA. See the [evidence report](evidence/README.md) for comparison
-commands, results and open acceptance items.
+for that SHA. Its historic benchmark commit is fetched from the public PR #6
+ref during CI only when the commit is missing after the squash merge.
+See the [Mini App evidence](evidence/miniapp/README.md) and
+the previous [visual foundation evidence](evidence/README.md).

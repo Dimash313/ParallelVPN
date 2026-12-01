@@ -1,0 +1,41 @@
+.route-links, .hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .65rem 1rem;
+}
+.hero-actions:not(:empty) { margin-block-start: 1.25rem; }
+.hero-actions [data-widget]:empty { display: none; }
+.hero-actions .button { margin: 0; }
+.route-links.card { margin-block-start: 1rem; padding: .85rem 1.1rem; }
+.route-links a, .hero-actions > a { display: inline-flex; align-items: center; min-block-size: 44px; }
+.metric > .text-link { display: inline-flex; align-items: center; min-block-size: 44px; margin-block-start: .15rem; }
+.route-back { display: inline-flex; align-items: center; min-block-size: 44px; margin-block-end: .35rem; }
+.data-message { display: grid; gap: .55rem; justify-items: start; margin-block-start: .65rem; }
+.data-message p, .record-facts dt, .payment-value span { color: var(--muted); }
+.data-message .button { margin: 0; }
+.sub-copy [data-widget] > .button { margin-block-start: 1.1rem; }
+.record-facts {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: .65rem 1.2rem; margin-block: 1rem .35rem;
+}
+.record-facts dt { font-size: .875rem; line-height: 1.35; }
+.record-facts dd { margin: .15rem 0 0; line-height: 1.35; overflow-wrap: anywhere; }
+.sample-plans {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: .8rem; list-style: none; padding: 0; margin: 0;
+}
+.sample-plans .record-facts { grid-template-columns: minmax(0, 1fr); }
+.record-price { margin-block-start: .5rem; font-size: 1.35rem; font-weight: 650; }
+.payment-list .item-row { flex-wrap: wrap; }
+.payment-list code { unicode-bidi: isolate; overflow-wrap: anywhere; }
+.payment-value { display: grid; gap: .15rem; min-inline-size: 0; }
+.payment-value span { font-size: .875rem; }
+.demo-switch { margin-block-start: 1rem; }
+.demo-switch .field-select { margin-block-start: .55rem; }
+[data-widget]:empty { display: none; }
+
+.data-announcement {
+  position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}

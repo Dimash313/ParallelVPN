@@ -16,6 +16,8 @@ const server = await startPreview({ port: 0 });
 const base = previewUrl(server);
 assert.equal(server.address().address, '127.0.0.1');
 const tabs = ['home', 'devices', 'bonuses', 'help', 'profile'];
+const details = { subscription: 'subscriptionDetails', traffic: 'trafficDetails', plans: 'plans', payments: 'payments' };
+const allScreens = [...tabs, ...Object.keys(details)];
 const wide = { width: 1440, height: 900 };
 const phone = { width: 390, height: 844 };
 const issues = [];
@@ -63,16 +65,113 @@ async function pageAt(options, init) {
   page.on('console', event => { if (event.type() === 'error') issues.push(event.text()); });
   page.on('request', request => {
     if (new URL(request.url()).origin !== appOrigin) issues.push('Unexpected request: ' + request.url());
+    if (['fetch', 'xhr'].includes(request.resourceType())) issues.push('Unexpected data request: ' + request.url());
   });
   const res = await page.goto(base, { waitUntil: 'load' });
   assert.equal(res.status(), 200);
   await page.getByRole('heading', { level: 1 }).waitFor();
+  await waitForRecords(page);
   return page;
 }
 
+const waitForRecords = page => page.waitForFunction(() => !document.querySelector('main [aria-busy="true"]'));
+
 async function activate(page, tab) {
-  await page.locator('#tab-' + tab).click();
-  await page.locator('#panel-' + tab + ' h1').waitFor();
+  if (tabs.includes(tab)) await page.locator('#tab-' + tab).click();
+  else await page.evaluate(route => { location.hash = route; }, tab);
+  await page.locator(`main[data-screen="${tab}"] h1`).waitFor();
+  await waitForRecords(page);
+}
+
+async function checkDataScenarios(page) {
+  const state = (key, result) => page.locator(`[data-widget="${key}"] [data-state="${result}"]`);
+  async function choose(scenario, tab = 'home') {
+    await activate(page, 'profile');
+    await page.locator('#demo-scenario').selectOption(scenario);
+    await activate(page, tab);
+  }
+
+  await page.locator('a[data-route="subscription"]').click();
+  assert.equal(await page.locator(':focus').getAttribute('tabindex'), '-1');
+  assert.equal(await page.locator(':focus').evaluate(node => node.tagName), 'H1');
+  await waitForRecords(page);
+  assert.equal(await page.locator('[data-lifecycle]').getAttribute('data-lifecycle'), 'active');
+  await screenshot(page, 'dark-subscription-en');
+  await page.goBack();
+  await page.locator('main[data-screen="home"]').waitFor();
+  const leftDuringLoad = await page.evaluate(() => {
+    document.querySelector('#tab-profile').click();
+    document.querySelector('#tab-home').click();
+    const busy = document.querySelector('main [aria-busy="true"]');
+    document.querySelector('#tab-profile').click();
+    return Boolean(busy);
+  });
+  assert.equal(leftDuringLoad, true);
+  await page.waitForTimeout(220);
+  assert.equal(await page.locator('main').getAttribute('data-screen'), 'profile');
+  assert.equal(await page.locator('#data-announcement').textContent(), '');
+
+  await choose('zero', 'traffic');
+  assert.equal(await page.getByRole('meter').getAttribute('aria-valuenow'), '0');
+  await choose('unknown');
+  assert.equal(await page.getByRole('meter').count(), 0);
+  await state('traffic', 'unknown').waitFor();
+  await state('subscription', 'unknown').waitFor();
+  await state('deviceMetric', 'unknown').waitFor();
+  await screenshot(page, 'dark-unknown-en');
+
+  await choose('stale');
+  await state('traffic', 'stale').waitFor();
+  await state('subscription', 'stale').waitFor();
+  await state('deviceMetric', 'stale').waitFor();
+  assert.equal(await page.getByRole('meter').getAttribute('aria-valuenow'), '24');
+  await activate(page, 'devices');
+  assert.equal(await page.locator('.item-row').count(), 2);
+  assert.equal(await page.locator('[data-action="remove"], [data-action="add"]').count(), 0);
+  await choose('unavailable');
+  await state('traffic', 'unavailable').waitFor();
+  assert.equal(await page.getByRole('meter').count(), 0);
+  await choose('retry');
+  const retry = state('traffic', 'error').getByRole('button');
+  await retry.waitFor();
+  const wasLoading = await retry.evaluate(button => {
+    button.click();
+    return document.querySelector('[data-widget="traffic"]').getAttribute('aria-busy');
+  });
+  assert.equal(wasLoading, 'true');
+  await waitForRecords(page);
+  assert.equal(await page.locator(':focus').getAttribute('data-widget'), 'traffic');
+  assert.equal(await page.getByRole('meter').getAttribute('aria-valuenow'), '36.8');
+  assert.match(await page.locator('#data-announcement').textContent(), /Demo data loaded/);
+
+  await choose('empty', 'devices');
+  assert.equal(await page.locator('.empty strong').textContent(), msg('en', 'noDevices'));
+  await activate(page, 'payments');
+  await state('paymentList', 'empty').waitFor();
+  await activate(page, 'plans');
+  await state('planList', 'empty').waitFor();
+
+  for (const status of ['pending', 'expired', 'exhausted', 'suspended', 'revoked']) {
+    await choose(status, 'subscription');
+    assert.equal(await page.locator('[data-lifecycle]').getAttribute('data-lifecycle'), status);
+  }
+  await choose('default', 'plans');
+  assert.equal(await page.locator('.sample-plans > li').count(), 3);
+  assert.equal(await page.locator('.sample-plans button, .sample-plans a').count(), 0);
+  await screenshot(page, 'dark-plans-en');
+  await page.locator('#top-theme').selectOption('light');
+  await page.locator('#top-language').selectOption('ar');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await activate(page, 'payments');
+  assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
+  assert.equal(await page.locator('.payment-list li').count(), 3);
+  assert.equal(await page.locator('.payment-list code[dir="ltr"]').count(), 3);
+  await screenshot(page, 'light-payments-ar');
+
+  await activate(page, 'profile');
+  await page.locator('#demo-scenario').selectOption('empty');
+  await page.reload();
+  assert.equal(await page.locator('#demo-scenario').inputValue(), 'default');
 }
 
 async function noOverflow(page, label) {
@@ -91,6 +190,7 @@ async function noOverflow(page, label) {
 async function screenshot(page, name) {
   if (!process.env.CAPTURE) return;
   await mkdir(artifactDirectory, { recursive: true });
+  await page.mouse.move(0, 0);
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(420);
   await page.screenshot({ path: resolve(artifactDirectory, name + '.png'), scale: 'css', animations: 'disabled' });
@@ -220,7 +320,9 @@ try {
   const desktop = await pageAt({ locale: 'ru-RU', viewport: wide });
   assert.equal(await desktop.locator('h1').textContent(), msg('ru', 'home'));
   const darkContrast = await contrast(desktop);
+  await desktop.setViewportSize({ ...wide, height: 1000 });
   await screenshot(desktop, 'dark-overview-ru');
+  await desktop.setViewportSize(wide);
 
   await desktop.keyboard.press('Tab');
   assert.equal(await desktop.locator(':focus').getAttribute('class'), 'skip');
@@ -244,12 +346,14 @@ try {
     await add.click();
     await desktop.locator('#kind').selectOption('tablet');
     await desktop.getByRole('dialog').getByRole('button', { name: msg('ru', 'addDevice') }).click();
+    await waitForRecords(desktop);
   }
   assert.equal(await add.isDisabled(), true);
   assert.equal(await desktop.locator('.item-row').count(), 5);
   for (let i = 0; i < 5; i++) {
     await desktop.locator('[data-action="remove"]').first().click();
     await desktop.getByRole('dialog').getByRole('button', { name: msg('ru', 'remove'), exact: true }).click();
+    await waitForRecords(desktop);
   }
   assert.equal(await desktop.locator('.empty strong').textContent(), msg('ru', 'noDevices'));
 
@@ -290,6 +394,8 @@ try {
   await assertStatic(desktop);
   assert.equal(await desktop.getByRole('meter').getAttribute('aria-valuemax'), '170');
   await desktop.reload();
+  await desktop.getByRole('heading', { level: 1 }).waitFor();
+  await waitForRecords(desktop);
   assert.equal(await desktop.locator('html').getAttribute('lang'), 'ar');
   assert.equal(await desktop.locator('html').getAttribute('data-theme'), 'light');
   assert.equal(await desktop.locator('html').getAttribute('data-motion'), 'off');
@@ -412,6 +518,10 @@ try {
   assert.ok(await brokenWorker.locator('.geometry').evaluate(node => window.canvasDraws.has(node)));
   await brokenWorker.context().close();
 
+  const dataPage = await pageAt({ locale: 'en-GB', viewport: wide, reducedMotion: 'reduce' });
+  await checkDataScenarios(dataPage);
+  await dataPage.context().close();
+
   let layouts = 0;
   let referralLayouts = 0;
   let accessibilityScans = 0;
@@ -429,11 +539,11 @@ try {
       await matrix.locator('#top-language').selectOption(language);
       for (const theme of ['dark', 'light']) {
         await matrix.locator('#top-theme').selectOption(theme);
-        for (const tab of tabs) {
+        for (const tab of allScreens) {
           const label = `${language} / ${theme} / ${tab} / ${settings.viewport.width} / ${settings.scaleText ? '200%' : '100%'}`;
           try { await activate(matrix, tab); }
           catch (error) { throw new Error(label, { cause: error }); }
-          assert.equal(await matrix.locator('h1').textContent(), msg(language, tab));
+          assert.equal(await matrix.locator('h1').textContent(), msg(language, details[tab] ?? tab));
           await noOverflow(matrix, label);
           layouts++;
           if (tab === 'bonuses') {
@@ -455,9 +565,9 @@ try {
   }
 
   await Promise.all([desktop, mobile, auto].map(testPage => testPage.context().close()));
-  assert.equal(layouts, 120);
+  assert.equal(layouts, 216);
   assert.equal(referralLayouts, 24);
-  assert.equal(accessibilityScans, 30);
+  assert.equal(accessibilityScans, 54);
   const artworkContrast = await measureArtContrast(browser, base);
   assert.deepEqual(issues, []);
   await report('chromium.json', {
@@ -466,7 +576,7 @@ try {
     node: process.version,
     layouts, referralLayouts, darkContrast, lightContrast, artworkContrast,
     accessibility: { scans: accessibilityScans, violations: 0, manualReview: [...incompleteRules].sort() },
-    functionality: 'PASS: routes and Back, keyboard and skip link, dialog focus and device lifecycle, promo/Pulse, invitation link, native-share mock, and clipboard/manual fallbacks, FAQ, saved settings, RTL, Auto, worker and fallback frames and reduced motion; simulated visibility/battery and offscreen pause',
+    functionality: 'PASS: supplied subscription, traffic, devices, plans and payment states, zero versus unknown, retry, routes and Back, keyboard and skip link, dialog focus and device lifecycle, promo/Pulse, invitation link, native-share mock, and clipboard/manual fallbacks, FAQ, saved settings, RTL, Auto, worker and fallback frames and reduced motion; simulated visibility/battery and offscreen pause',
   });
 } finally {
   await browser.close();

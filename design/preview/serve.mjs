@@ -12,7 +12,7 @@ const types = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
 };
-const publicFiles = /^\/(?:design\/preview\/(?:index\.html|app\.mjs|locale\.mjs|demo\.mjs|preferences\.mjs)|packages\/(?:ui|motion|branding)\/[a-z0-9.-]+)$/;
+const publicFiles = /^\/(?:design\/preview\/(?:index\.html|app\.mjs|locale\.mjs|demo\.mjs|preferences\.mjs|data\.mjs|records\.mjs|miniapp\.css)|packages\/(?:ui|motion|branding)\/[a-z0-9.-]+)$/;
 
 export async function startPreview({ port = 3000, lan = false, source = defaultRoot } = {}) {
   const root = resolve(source);

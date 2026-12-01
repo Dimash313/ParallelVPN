@@ -6,10 +6,10 @@ export const demo = Object.freeze({
 
 export const kinds = { mobile: 'phone', computer: 'laptop', tablet: 'tablet' };
 
-export function createDemoSession() {
+export function createDemoSession({ empty = false } = {}) {
   let nextId = 3;
   let bonusApplied = false;
-  let devices = [
+  let devices = empty ? [] : [
     { id: 1, kind: 'mobile', date: '2026-11-24' },
     { id: 2, kind: 'computer', date: '2026-11-28' },
   ];
