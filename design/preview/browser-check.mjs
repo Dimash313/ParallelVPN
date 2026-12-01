@@ -383,7 +383,7 @@ try {
   for (const tab of ['home', 'devices', 'bonuses', 'help']) {
     await activate(fallback, tab);
     await assertAnimated(fallback);
-    assert.ok(await fallback.locator('.geometry').evaluate(node => node.width * node.height <= 96_000));
+    assert.ok(await fallback.locator('.geometry').evaluate(node => node.width * node.height <= 72_000));
   }
   const fallbackDraws = () => fallback.locator('.geometry').evaluate(node => window.canvasDraws.get(node));
   const firstFallbackDraw = await fallbackDraws();

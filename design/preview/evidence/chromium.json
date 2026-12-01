@@ -1,8 +1,9 @@
 {
-  "commit": "a38712959bcc2924421bab8e3f6464e85d8ea2c4",
+  "commit": "7f4cd462a7c380574afb41aedebf78b78fb15c12",
   "browser": "151.0.7922.34",
   "node": "v24.22.3",
   "layouts": 120,
+  "referralLayouts": 24,
   "darkContrast": {
     "text": 6.1,
     "controls": 3.83
@@ -14,23 +15,23 @@
   "artworkContrast": {
     "backgrounds": 192,
     "weakest": {
-      "ratio": 5.43,
-      "label": "Preview how a referral code would look in your workspace.",
-      "x": 281,
-      "y": 79,
+      "ratio": 5.57,
+      "label": "شارك دعوة عبر Telegram. هذا الرابط التجريبي لا يفتح بوتًا.",
+      "x": 31,
+      "y": 80,
       "rgb": [
-        52,
-        53,
-        55
+        51,
+        51,
+        54
       ],
       "panel": "bonuses",
       "theme": "dark",
       "probe": {
         "width": 390,
         "height": 844,
-        "locale": "en-GB"
+        "locale": "ar-EG"
       },
-      "frame": 3
+      "frame": 0
     }
   },
   "accessibility": {
@@ -40,5 +41,5 @@
       "color-contrast"
     ]
   },
-  "functionality": "PASS: routes and Back, keyboard and skip link, dialog focus and device lifecycle, promo/Pulse and clipboard, FAQ, saved settings, RTL, Auto, worker and fallback frames and reduced motion; simulated visibility/battery and offscreen pause"
+  "functionality": "PASS: routes and Back, keyboard and skip link, dialog focus and device lifecycle, promo/Pulse, invitation link, native-share mock, and clipboard/manual fallbacks, FAQ, saved settings, RTL, Auto, worker and fallback frames and reduced motion; simulated visibility/battery and offscreen pause"
 }

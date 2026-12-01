@@ -190,12 +190,14 @@ export function createRenderer(canvas, { family, mirror, theme, fallback = false
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D is unavailable');
   const frameMs = 1000 / (fallback ? (family === 'particles' ? 10 : 12) : 30);
-  const maxPixels = fallback ? 96_000 : 320_000;
-  const maxPixelRatio = fallback ? .7 : 1.15;
-  const requestFrame = globalThis.requestAnimationFrame
-    ? globalThis.requestAnimationFrame.bind(globalThis)
-    : callback => setTimeout(() => callback(performance.now()), frameMs);
-  const cancelFrame = globalThis.cancelAnimationFrame?.bind(globalThis) || clearTimeout;
+  const maxPixels = fallback ? 72_000 : 320_000;
+  const maxPixelRatio = fallback ? .62 : 1.15;
+  // The low-rate Canvas 2D renderer wakes only for a paint.
+  const useTimer = fallback || !globalThis.requestAnimationFrame;
+  const requestFrame = useTimer
+    ? callback => setTimeout(() => callback(performance.now()), frameMs)
+    : globalThis.requestAnimationFrame.bind(globalThis);
+  const cancelFrame = useTimer ? clearTimeout : globalThis.cancelAnimationFrame.bind(globalThis);
   let effect;
   let enabled = false;
   let phaseTime = 0;
@@ -214,7 +216,7 @@ export function createRenderer(canvas, { family, mirror, theme, fallback = false
   function tick(now) {
     previous ??= now;
     const elapsed = now - previous;
-    if (elapsed >= frameMs - 1) {
+    if (useTimer || elapsed >= frameMs - 1) {
       phaseTime = (phaseTime + Math.min(elapsed, 120)) % loopMs;
       previous = now;
       draw();
@@ -224,7 +226,10 @@ export function createRenderer(canvas, { family, mirror, theme, fallback = false
 
   function schedule() {
     if (enabled && effect) {
-      frame ??= requestFrame(tick);
+      if (frame === undefined) {
+        if (useTimer) previous = performance.now();
+        frame = requestFrame(tick);
+      }
     } else if (frame !== undefined) {
       cancelFrame(frame);
       frame = undefined;

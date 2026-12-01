@@ -56,7 +56,8 @@ Only the current visible hero animates. Canvas pixels and topology are bounded,
 paths are batched by tone and drawing is capped at 30 Hz. OffscreenCanvas
 lets a dedicated worker draw when supported. A local Canvas 2D renderer
 preserves each scene at up to 12 Hz, or 10 Hz for Particles, with a
-96,000-pixel cap and lighter geometry when the worker is unavailable.
+72,000-pixel cap and lighter geometry when the worker is unavailable.
+The fallback schedules only its low-rate paints.
 Reduced motion and the
 saved off setting keep a static pose. The animation pauses when the hero is
 offscreen, the document is hidden, or the Battery Status API reports at most
