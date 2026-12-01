@@ -22,9 +22,9 @@ function strokeStrands(ctx, colors, count, steps, group, vertex) {
   }
 }
 
-function flow(width, height, compact) {
-  const count = compact ? 48 : 67;
-  const steps = compact ? 37 : 55;
+function flow(width, height, compact, fallback) {
+  const count = fallback ? 36 : compact ? 48 : 67;
+  const steps = fallback ? 29 : compact ? 37 : 55;
   const vertices = new Float32Array(count * (steps + 1) * 6);
   for (let line = 0; line < count; line++) {
     const strand = line / (count - 1) - .5;
@@ -60,9 +60,9 @@ function flow(width, height, compact) {
   };
 }
 
-function core(width, height, compact) {
-  const count = compact ? 17 : 23;
-  const steps = compact ? 42 : 60;
+function core(width, height, compact, fallback) {
+  const count = fallback ? 14 : compact ? 17 : 23;
+  const steps = fallback ? 34 : compact ? 42 : 60;
   const radius = Math.min(width * .46, height * .42);
   const centerX = width * .65;
   const centerY = height * .51;
@@ -103,10 +103,10 @@ function core(width, height, compact) {
   };
 }
 
-function mesh(width, height, compact) {
-  const across = compact ? 14 : 19;
+function mesh(width, height, compact, fallback) {
+  const across = fallback ? 12 : compact ? 14 : 19;
   const count = across * 2;
-  const steps = compact ? 25 : 38;
+  const steps = fallback ? 22 : compact ? 25 : 38;
   const vertices = new Float32Array(count * (steps + 1) * 5);
   for (let line = 0; line < count; line++) {
     for (let step = 0; step <= steps; step++) {
@@ -139,8 +139,8 @@ function mesh(width, height, compact) {
   };
 }
 
-function particles(width, height, compact) {
-  const count = compact ? 142 : 242;
+function particles(width, height, compact, fallback) {
+  const count = fallback ? 108 : compact ? 142 : 242;
   const groups = [[], [], [], [], [], []];
   for (let index = 0; index < count; index++) {
     const t = index / count;
@@ -181,17 +181,17 @@ function particles(width, height, compact) {
 
 const scenes = { flow, core, mesh, particles };
 
-export function createGeometry(family, width, height) {
-  const effect = scenes[family](width, height, width < 525);
+export function createGeometry(family, width, height, { fallback = false } = {}) {
+  const effect = scenes[family](width, height, width < 525, fallback);
   return (ctx, phase, theme) => effect(ctx, phase, palettes[theme]);
 }
 
 export function createRenderer(canvas, { family, mirror, theme, fallback = false }) {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D is unavailable');
-  const frameMs = 1000 / (fallback ? 20 : 30);
-  const maxPixels = fallback ? 160_000 : 320_000;
-  const maxPixelRatio = fallback ? .85 : 1.15;
+  const frameMs = 1000 / (fallback ? 12 : 30);
+  const maxPixels = fallback ? 96_000 : 320_000;
+  const maxPixelRatio = fallback ? .7 : 1.15;
   const requestFrame = globalThis.requestAnimationFrame
     ? globalThis.requestAnimationFrame.bind(globalThis)
     : callback => setTimeout(() => callback(performance.now()), frameMs);
@@ -245,7 +245,7 @@ export function createRenderer(canvas, { family, mirror, theme, fallback = false
       canvas.height = Math.max(1, Math.floor(height * scale));
       const x = canvas.width / width;
       ctx.setTransform(mirror ? -x : x, 0, 0, canvas.height / height, mirror ? canvas.width : 0, 0);
-      effect = createGeometry(family, width, height);
+      effect = createGeometry(family, width, height, { fallback });
       draw();
       schedule();
     },

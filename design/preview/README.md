@@ -1,7 +1,7 @@
-# ParallelVPN Mini App · PARALLEL-VISUAL-001
+# ParallelVPN Mini App · PARALLEL-VISUAL-002
 
 G02 visual prototype for [Issue #4](https://github.com/Dimash313/ParallelVPN/issues/4)
-and the [CTO revision](https://github.com/Dimash313/ParallelVPN/issues/4#issuecomment-7319382429).
+and the [CTO revision](https://github.com/Dimash313/ParallelVPN/issues/4#issuecomment-7321773402).
 
 ## Run the prototype
 
@@ -25,9 +25,16 @@ The preview server provides a static development surface with no authentication.
 
 - **Overview** shows a sample subscription, expiry, a fixed traffic snapshot and registered devices.
 - **Devices** adds or removes synthetic registrations from five demo slots.
-- **Bonuses** copies a synthetic referral code and applies `DEMO50` once per session.
+- **Bonuses** shows a personal example invitation link and a separate form to apply `DEMO50` once per session.
 - **Help** explains the demo subscription, devices, usage and connection scope.
 - **Profile** provides language, appearance and ambient motion controls.
+
+The invitation URL uses the reserved `example.invalid` domain and stays
+selectable as text. Share uses the native share sheet when supported, with
+clipboard fallback. When clipboard access is unavailable, the app focuses
+and selects the full URL for manual copying. The URL wraps at narrow widths
+and stays in left-to-right order in Arabic. Sharing the fixture produces
+no referral attribution or rewards.
 
 Device and promo changes reset on reload. Local storage holds appearance,
 language and motion preferences. Auto follows an initialized Telegram bridge
@@ -48,8 +55,8 @@ message stays stationary.
 Only the current visible hero animates. Canvas pixels and topology are bounded,
 paths are batched by tone and drawing is capped at 30 Hz. OffscreenCanvas
 lets a dedicated worker draw when supported. A local Canvas 2D renderer
-provides the same scene at up to 20 Hz and a lower pixel cap if worker startup
-fails. Reduced motion and the
+preserves each scene at up to 12 Hz, with a 96,000-pixel cap and lighter
+geometry when the worker is unavailable. Reduced motion and the
 saved off setting keep a static pose. The animation pauses when the hero is
 offscreen, the document is hidden, or the Battery Status API reports at most
 20% charge while unplugged. All art is decorative and silent.

@@ -241,10 +241,12 @@ main:focus-visible { outline-offset: -3px; }
 .item-copy :is(strong, span), .empty :is(strong, p) { display: block; line-height: 1.4; overflow-wrap: anywhere; }
 .item-copy span, .empty p { color: var(--muted); font-size: .875rem; margin-block-start: .15rem; }
 .empty { padding-block: 1rem 0; }
-.referral { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; margin-block-start: 1rem; }
+.referral { display: grid; gap: .65rem; inline-size: min(100%, 32rem); margin-block-start: 1rem; }
+.referral-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.referral-actions .button { max-inline-size: 100%; }
 .code-block { display: grid; gap: .2rem; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .code-block span { color: var(--muted); font-size: .75rem; }
-.code-block code { unicode-bidi: isolate; }
+.code-block code { min-inline-size: 0; overflow-wrap: anywhere; unicode-bidi: isolate; user-select: text; }
 .promo-form { margin-block-start: 1rem; }
 .promo-form label, #device-form > label { display: block; margin-block: 0 .4rem; font-size: .875rem; font-weight: 600; }
 .field-row { display: flex; flex-wrap: wrap; gap: .5rem; }

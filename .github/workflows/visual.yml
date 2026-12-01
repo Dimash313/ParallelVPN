@@ -47,7 +47,7 @@ jobs:
           EVIDENCE_DIR="$RUNNER_TEMP/visual-evidence" npm test
       - name: Benchmark before and after
         run: |
-          git worktree add --detach "$RUNNER_TEMP/visual-baseline" 3240d34d746c1496e7a79b735bbe55eaffd3a149
+          git worktree add --detach "$RUNNER_TEMP/visual-baseline" b0b38c2fb4bb31cb188f38ab1d09985c12ae3da4
           BASELINE_TREE="$RUNNER_TEMP/visual-baseline" EVIDENCE_DIR="$RUNNER_TEMP/visual-evidence" npm run benchmark
       - name: Record the five motion previews
         run: EVIDENCE_DIR="$RUNNER_TEMP/visual-evidence" npm run capture:motion

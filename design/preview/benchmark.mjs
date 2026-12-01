@@ -3,8 +3,8 @@ import { launchPinnedBrowser, report, revision, verifyCiHead } from './browser-t
 import { previewUrl, startPreview } from './serve.mjs';
 
 const source = process.env.BASELINE_TREE;
-if (!source) throw new Error('Set BASELINE_TREE to the original PR #6 checkout');
-const previousHead = '3240d34d746c1496e7a79b735bbe55eaffd3a149';
+if (!source) throw new Error('Set BASELINE_TREE to the previous audited PR #6 checkout');
+const previousHead = 'b0b38c2fb4bb31cb188f38ab1d09985c12ae3da4';
 if (revision(source) !== previousHead) throw new Error(`Expected baseline ${previousHead}`);
 const candidateHead = verifyCiHead();
 const viewport = { width: 360, height: 800 };
@@ -98,16 +98,16 @@ const baseline = await startPreview({ port: 0, source });
 const candidate = await startPreview({ port: 0 });
 try {
   const rows = [];
-  for (const panel of panels) {
-    for (const motion of ['on', 'off']) {
-      const before = await measure(browser, browserCdp, baseline, panel, motion);
-      const after = await measure(browser, browserCdp, candidate, panel, motion);
-      rows.push({ before, after });
-    }
+  for (const motion of ['on', 'off']) {
+    const before = await measure(browser, browserCdp, baseline, 'home', motion);
+    const after = await measure(browser, browserCdp, candidate, 'home', motion);
+    rows.push({ before, after });
   }
   const fallback = [];
-  for (const panel of ['home', 'bonuses']) {
-    fallback.push(await measure(browser, browserCdp, candidate, panel, 'on', true));
+  for (const panel of panels) {
+    const before = await measure(browser, browserCdp, baseline, panel, 'on', true);
+    const after = await measure(browser, browserCdp, candidate, panel, 'on', true);
+    fallback.push({ before, after });
   }
   await report('benchmark.json', {
     previousHead, candidateHead, browser: browser.version(), node: process.version,

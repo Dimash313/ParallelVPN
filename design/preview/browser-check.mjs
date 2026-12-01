@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { languages, translate } from './locale.mjs';
+import { demo } from './demo.mjs';
 import { artifactDirectory, launchPinnedBrowser, report, verifyCiHead } from './browser-tools.mjs';
 import { measureArtContrast } from './contrast-check.mjs';
 import { previewUrl, startPreview } from './serve.mjs';
@@ -112,6 +113,74 @@ async function assertAnimated(page) {
   await page.waitForFunction(previous => window.geometryPixels() !== previous, initial);
 }
 
+async function assertReferralLayout(page, lang, label) {
+  const link = page.locator('#referral-link');
+  assert.equal(await link.textContent(), demo.referralUrl, label);
+  assert.equal(await link.getAttribute('dir'), 'ltr', label);
+  assert.equal(await page.getByRole('link').filter({ hasText: demo.referralUrl }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: msg(lang, 'copyLink') }).count(), 1);
+  assert.equal(await page.getByRole('button', { name: msg(lang, 'shareLink') }).count(), 1);
+  assert.equal(await page.getByRole('textbox', { name: msg(lang, 'promoLabel') }).count(), 1);
+  assert.ok(await link.evaluate(node => node.scrollWidth <= node.clientWidth + 1), label);
+}
+
+async function assertShareFallbacks(page) {
+  await activate(page, 'bonuses');
+  const share = page.getByRole('button', { name: msg('ar', 'shareLink') });
+  const copy = page.getByRole('button', { name: msg('ar', 'copyLink') });
+  await page.evaluate(() => {
+    const test = window.shareTest = { mode: 'native', shares: [], copies: [] };
+    Object.defineProperties(navigator, {
+      canShare: { configurable: true, value: () => test.mode !== 'unsupported' },
+      share: {
+        configurable: true, get: () => test.mode === 'missing' ? undefined : async data => {
+          test.shares.push(data);
+          if (test.mode === 'abort') throw new DOMException('', 'AbortError');
+          if (test.mode === 'reject') throw new DOMException('', 'NotAllowedError');
+        },
+      },
+      clipboard: {
+        configurable: true, value: { writeText: async text => {
+          if (test.mode === 'manual') throw new DOMException('', 'NotAllowedError');
+          test.copies.push(text);
+        } },
+      },
+    });
+  });
+  const changeMode = mode => page.evaluate(value => { window.shareTest.mode = value; }, mode);
+  await share.click();
+  assert.deepEqual(await page.evaluate(() => window.shareTest.shares), [{
+    title: msg('ar', 'referralTitle'), text: msg('ar', 'referralDescription'), url: demo.referralUrl,
+  }]);
+  await changeMode('abort');
+  await share.click();
+  assert.equal(await page.locator('#notice').textContent(), '');
+  assert.deepEqual(await page.evaluate(() => window.shareTest.copies), []);
+
+  for (const mode of ['missing', 'unsupported', 'reject']) {
+    await changeMode(mode);
+    await share.click();
+    assert.equal(await page.locator('#notice').textContent(), msg('ar', 'shareCopied'));
+  }
+  const result = await page.evaluate(() => window.shareTest);
+  assert.deepEqual(result.copies, Array(3).fill(demo.referralUrl));
+  assert.equal(result.shares.length, 3); // native, cancellation and rejection
+
+  await changeMode('manual');
+  await copy.click();
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'referral-link');
+  assert.equal(await page.evaluate(() => getSelection().toString()), demo.referralUrl);
+  assert.equal(await page.locator('#notice').textContent(), msg('ar', 'copyFailed'));
+  assert.equal(await page.locator('#notice .pulse-light').count(), 0);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'share', { value: undefined });
+    Object.defineProperty(navigator, 'clipboard', { value: undefined });
+  });
+  await share.click();
+  assert.equal(await page.evaluate(() => getSelection().toString()), demo.referralUrl);
+  assert.equal(await page.locator('#promo').inputValue(), '');
+}
+
 async function contrast(page) {
   const palette = await page.evaluate(() => {
     const css = getComputedStyle(document.documentElement);
@@ -142,6 +211,12 @@ async function contrast(page) {
 }
 
 try {
+  if (process.env.CAPTURE) {
+    const bonuses = await pageAt({ locale: 'ru-RU', viewport: wide });
+    await activate(bonuses, 'bonuses');
+    await screenshot(bonuses, 'dark-bonuses-ru');
+    await bonuses.context().close();
+  }
   const desktop = await pageAt({ locale: 'ru-RU', viewport: wide });
   assert.equal(await desktop.locator('h1').textContent(), msg('ru', 'home'));
   const darkContrast = await contrast(desktop);
@@ -181,7 +256,8 @@ try {
   await activate(desktop, 'bonuses');
   await desktop.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await desktop.locator('[data-action="copy"]').click();
-  assert.equal(await desktop.evaluate(() => navigator.clipboard.readText()), 'PARA-DEMO');
+  await desktop.waitForFunction(async url => await navigator.clipboard.readText() === url, demo.referralUrl);
+  assert.equal(await desktop.locator('#notice').textContent(), msg('ru', 'copied'));
   await desktop.locator('#promo').fill('OTHER');
   await desktop.locator('#promo').press('Enter');
   assert.equal(await desktop.locator('#promo').getAttribute('aria-invalid'), 'true');
@@ -296,10 +372,24 @@ try {
   await auto.evaluate(() => window.setTelegramTheme('light'));
   assert.equal(await auto.locator('html').getAttribute('data-theme'), 'dark');
 
+  const referral = await pageAt({ locale: 'ar-EG', viewport: phone, isMobile: true, hasTouch: true });
+  await referral.locator('#top-theme').selectOption('light');
+  await activate(referral, 'bonuses');
+  await screenshot(referral, 'light-bonuses-ar');
+  await assertShareFallbacks(referral);
+  await referral.context().close();
+
   const fallback = await pageAt({ viewport: phone }, () => { window.Worker = undefined; });
-  await assertAnimated(fallback);
-  await activate(fallback, 'devices');
-  await assertAnimated(fallback);
+  for (const tab of ['home', 'devices', 'bonuses', 'help']) {
+    await activate(fallback, tab);
+    await assertAnimated(fallback);
+    assert.ok(await fallback.locator('.geometry').evaluate(node => node.width * node.height <= 96_000));
+  }
+  const fallbackDraws = () => fallback.locator('.geometry').evaluate(node => window.canvasDraws.get(node));
+  const firstFallbackDraw = await fallbackDraws();
+  await fallback.waitForTimeout(500);
+  const fallbackCount = await fallbackDraws() - firstFallbackDraw;
+  assert.ok(fallbackCount > 0 && fallbackCount <= 7);
   const disposedDraws = () => fallback.evaluate(() =>
     [...window.canvasDraws].filter(([node]) => !node.isConnected).map(([, count]) => count));
   const oldCanvases = await disposedDraws();
@@ -323,6 +413,7 @@ try {
   await brokenWorker.context().close();
 
   let layouts = 0;
+  let referralLayouts = 0;
   let accessibilityScans = 0;
   const incompleteRules = new Set();
   for (const settings of [
@@ -345,6 +436,10 @@ try {
           assert.equal(await matrix.locator('h1').textContent(), msg(language, tab));
           await noOverflow(matrix, label);
           layouts++;
+          if (tab === 'bonuses') {
+            await assertReferralLayout(matrix, language, label);
+            referralLayouts++;
+          }
           if (scanAccessibility) {
             const { violations, incomplete } = await matrix.evaluate(() => window.axe.run({
               runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
@@ -361,6 +456,7 @@ try {
 
   await Promise.all([desktop, mobile, auto].map(testPage => testPage.context().close()));
   assert.equal(layouts, 120);
+  assert.equal(referralLayouts, 24);
   assert.equal(accessibilityScans, 30);
   const artworkContrast = await measureArtContrast(browser, base);
   assert.deepEqual(issues, []);
@@ -368,9 +464,9 @@ try {
     commit,
     browser: browser.version(),
     node: process.version,
-    layouts, darkContrast, lightContrast, artworkContrast,
+    layouts, referralLayouts, darkContrast, lightContrast, artworkContrast,
     accessibility: { scans: accessibilityScans, violations: 0, manualReview: [...incompleteRules].sort() },
-    functionality: 'PASS: routes and Back, keyboard and skip link, dialog focus and device lifecycle, promo/Pulse and clipboard, FAQ, saved settings, RTL, Auto, worker and fallback frames and reduced motion; simulated visibility/battery and offscreen pause',
+    functionality: 'PASS: routes and Back, keyboard and skip link, dialog focus and device lifecycle, promo/Pulse, invitation link, native-share mock, and clipboard/manual fallbacks, FAQ, saved settings, RTL, Auto, worker and fallback frames and reduced motion; simulated visibility/battery and offscreen pause',
   });
 } finally {
   await browser.close();

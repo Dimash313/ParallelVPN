@@ -8,8 +8,8 @@ import { languages, messageKeys, translate, formatDate, formatNumber } from './l
 import { createGeometry, loopMs } from '../../packages/motion/geometry.mjs';
 
 assert.ok(loopMs >= 12_000 && loopMs <= 20_000);
-for (const family of ['flow', 'core', 'mesh', 'particles']) {
-  const draw = createGeometry(family, 390, 280);
+function verifyGeometry(family, fallback) {
+  const draw = createGeometry(family, 390, 280, { fallback });
   const vertices = phase => {
     const points = [];
     const record = (x, y) => points.push([x, y]);
@@ -31,6 +31,13 @@ for (const family of ['flow', 'core', 'mesh', 'particles']) {
   const ratios = distances(initial).flatMap((value, i) => value > .1 ? [changed[i] / value] : []);
   assert.ok(Math.max(...ratios) - Math.min(...ratios) > .05, family + ' internal movement');
 }
+
+for (const family of ['flow', 'core', 'mesh', 'particles']) {
+  verifyGeometry(family, false);
+  verifyGeometry(family, true);
+}
+
+assert.equal(new URL(demo.referralUrl).hostname, 'example.invalid');
 
 for (const lang of Object.keys(languages)) {
   assert.deepEqual(messageKeys(lang), messageKeys('en'));

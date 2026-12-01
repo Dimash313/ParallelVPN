@@ -1,6 +1,7 @@
 export const demo = Object.freeze({
   until: '2026-12-28', snapshot: '2026-12-01', used: 36.8, total: 120,
-  capacity: 5, bonus: 50, promo: 'DEMO50', referral: 'PARA-DEMO', account: 'DEMO-0284',
+  capacity: 5, bonus: 50, promo: 'DEMO50', account: 'DEMO-0284',
+  referralUrl: 'https://example.invalid/telegram/invite?start=demo_0284_parallelvpn_preview_invitation',
 });
 
 export const kinds = { mobile: 'phone', computer: 'laptop', tablet: 'tablet' };

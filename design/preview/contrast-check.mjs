@@ -84,7 +84,13 @@ export async function measureArtContrast(browser, base) {
           const card = page.locator(`#panel-${panel} :is(.hero,.sub-hero)`);
           await card.waitFor();
           const canvas = card.locator('canvas');
-          await page.waitForFunction(() => document.querySelector('.geometry')?.height !== 150);
+          await canvas.evaluate(node => new Promise(resolve => {
+            const ready = () => {
+              if (Math.abs(node.getContext('2d').getTransform().a) < 1) resolve();
+              else requestAnimationFrame(ready);
+            };
+            ready();
+          }));
           const regions = await textRanges(card);
           assert.ok(regions.length);
           await card.evaluate(element => element.classList.add('hide-ink'));
@@ -95,7 +101,7 @@ export async function measureArtContrast(browser, base) {
               const width = parseFloat(getComputedStyle(node).width);
               const height = parseFloat(getComputedStyle(node).height);
               ctx.clearRect(0, 0, width, height);
-              createGeometry(node.dataset.family, width, height)(
+              createGeometry(node.dataset.family, width, height, { fallback: true })(
                 ctx, phase, document.documentElement.dataset.theme,
               );
             }, frame * Math.PI / 3);

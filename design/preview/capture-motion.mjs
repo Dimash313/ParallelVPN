@@ -13,7 +13,7 @@ const captures = [
   { name: 'particles', tab: 'bonuses', locale: 'en-GB', theme: 'dark' },
   { name: 'pulse', tab: 'bonuses', locale: 'en-GB', theme: 'dark' },
 ];
-const viewport = { width: 960, height: 620 };
+const viewport = { width: 960, height: 760 };
 const browser = await launchPinnedBrowser();
 const server = await startPreview({ port: 0 });
 try {

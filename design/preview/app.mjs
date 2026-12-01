@@ -100,12 +100,18 @@ function devices() {
 }
 
 function bonuses() {
+  const referralLink = demo.referralUrl.replace(/(\/(?!\/)|\?|_)/g, '$1<wbr>');
   return `<section class="card sub-hero" aria-labelledby="referral-title">
     ${artwork('particles')}
     <div class="sub-copy"><div class="card-title">${tile('bonuses')}<h2 id="referral-title">${t('referralTitle')}</h2></div>
       <p>${t('referralDescription')}</p>
-      <div class="referral"><div class="code-block"><span>${t('referralCode')}</span><code id="referral-code" dir="ltr">${demo.referral}</code></div>
-      <button type="button" class="button primary" data-action="copy">${icon('copy')}${t('copyCode')}</button></div>
+      <div class="referral">
+        <div class="code-block"><span>${t('referralLink')}</span><code id="referral-link" dir="ltr" tabindex="0">${referralLink}</code></div>
+        <div class="referral-actions">
+          <button type="button" class="button primary" data-action="copy">${icon('copy')}${t('copyLink')}</button>
+          <button type="button" class="button secondary" data-action="share">${icon('share')}${t('shareLink')}</button>
+        </div>
+      </div>
     </div>
   </section>
   <section class="card section-card settings-card" aria-labelledby="promo-title">
@@ -264,10 +270,41 @@ function selectTabWithKeys(event) {
   next.focus();
 }
 
-function showNotice(message) {
+function showNotice(message, { success = true } = {}) {
   clearTimeout(noticeTimer);
-  notice.innerHTML = `<span class="pulse-light" aria-hidden="true"></span>${icon('check')}<span>${message}</span>`;
+  const pulse = success ? '<span class="pulse-light" aria-hidden="true"></span>' : '';
+  notice.innerHTML = `${pulse}${icon(success ? 'check' : 'copy')}<span>${message}</span>`;
   noticeTimer = setTimeout(() => notice.replaceChildren(), 3800);
+}
+
+async function copyReferral(link, feedback) {
+  try {
+    await navigator.clipboard.writeText(demo.referralUrl);
+  } catch {
+    if (!link.isConnected) return;
+    link.focus();
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(link);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    showNotice(t('copyFailed'), { success: false });
+    return;
+  }
+  if (link.isConnected) showNotice(t(feedback));
+}
+
+async function shareReferral(link) {
+  const data = { title: t('referralTitle'), text: t('referralDescription'), url: demo.referralUrl };
+  try {
+    if (typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare(data))) {
+      await navigator.share(data);
+      return;
+    }
+  } catch (error) {
+    if (error?.name === 'AbortError') return;
+  }
+  if (link.isConnected) await copyReferral(link, 'shareCopied');
 }
 
 function openDeviceDialog(trigger) {
@@ -311,20 +348,11 @@ document.addEventListener('click', async event => {
   const action = trigger.dataset.action;
   if (action === 'add' || action === 'remove') openDeviceDialog(trigger);
   if (action === 'close') dialog.close();
-  if (action === 'copy') {
-    try {
-      await navigator.clipboard.writeText(demo.referral);
-      showNotice(t('copied'));
-    } catch {
-      const code = main.querySelector('#referral-code');
-      if (!code) return;
-      const selection = getSelection();
-      const range = document.createRange();
-      range.selectNodeContents(code);
-      selection.removeAllRanges();
-      selection.addRange(range);
-      showNotice(t('copyFailed'));
-    }
+  if (action === 'copy' || action === 'share') {
+    const link = main.querySelector('#referral-link');
+    if (!link) return;
+    if (action === 'share') await shareReferral(link);
+    else await copyReferral(link, 'copied');
   }
 });
 

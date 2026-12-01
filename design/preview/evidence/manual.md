@@ -15,6 +15,11 @@ checks. Independent review and founder visual approval follow.
    Chrome and TalkBack on Android. Listen for the active tab, heading hierarchy,
    meter value, dialog name, invalid promo result and success announcement.
    Check focus recovery after removing the last device.
+   On Bonuses, check Copy and Share in a context with native share,
+   then without it. Cancel the share sheet and check there is no clipboard
+   side effect. With clipboard access denied, check focus and full selection
+   of the left-to-right URL at 320 px with Arabic text. Apply the separate
+   demo promo only after completing the invitation actions.
 3. Set system text size and browser zoom to 200% where supported. Use the
    smallest agreed mobile layout. Check labels, controls, status text, dialogs
    and focus at the bottom edge. Check reflow without horizontal scrolling.
