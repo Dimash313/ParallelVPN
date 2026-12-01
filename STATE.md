@@ -1,7 +1,7 @@
 # Project state
 
 Date: 2026-12-01
-Cycle: PARALLEL-FOUNDATION-003 (audit remediation)
+Cycle: PARALLEL-FOUNDATION-004 (second audit remediation)
 Phase: Product Foundation — revised documentation awaiting re-review
 
 ## Verified repository evidence
@@ -30,6 +30,7 @@ Founder is decision authority; listed workstream owners are proposed accountable
 | D13 | Open: monitoring, incident/restore/rollback owners | CTO + Backend | G09 |
 
 ## Audit disposition requested
+- [Second audit](https://github.com/Dimash313/ParallelVPN/issues/2#issuecomment-7311310869): AUD-001–008 partially addressed; AUD-009 accepted deferral. Previous commit did not contain the claimed normative additions. This cycle explicitly targets PRODUCT, ARCHITECTURE, DESIGN, MOTION, SECURITY and ROADMAP; verify actual committed content before reporting. No claim of audit PASS.
 AUD-001: pre-merge protection gate clarified and current evidence recorded. AUD-002: decision register and phase exit criteria. AUD-003–006: mandatory contract and privacy/commerce negative-test gates. AUD-007: Visual acceptance matrix and motion budget requirements. AUD-008: sign-off/evidence/exception rules. AUD-009: concept versus provenance distinction, verification assigned to G02. These are proposed corrections, not an audit PASS.
 
 ## Next actions

@@ -21,3 +21,6 @@ Versioned typed contracts, authenticated server-side authorization, explicit err
 
 ## Development
 Local synthetic fixtures and fake provider/payment adapters only; no live secrets or purchases. Add real integrations in reviewed staging work after provider policies and operational requirements are verified. Production topology, domains, capacity, costs and deployment are not approved here.
+
+## Contract boundaries
+P-ID, P-LIFE, P-PAY and P-DATA in PRODUCT.md are mandatory reviewed specifications before affected work, as mapped in ROADMAP.md. Record versioned permissions, state transitions, data ownership, error states and requirement-to-test traceability. Never trust client-supplied ownership. Separate admin/support permissions from customer access. Keep ledger and entitlement updates transactional, replay-safe and auditable; reconcile mismatched or out-of-order events without granting unverified entitlements. Provider observations carry timestamp and known/unknown status; no inferred device presence. Define quota units, renewal/reset and precedence rules in P-LIFE before implementation. P-DATA records each field, purpose, processor, owner, access and retention; exclude sensitive access material from logs, analytics and support artifacts. Only synthetic development data until the relevant privacy and staging gates are met.
