@@ -35,7 +35,9 @@ export async function startPreview({ port = 3000, lan = false, source = defaultR
     }
     try {
       const content = await readFile(file);
-      response.writeHead(200, { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff' });
+      response.writeHead(200, {
+        'Content-Type': type, 'Content-Length': content.length, 'X-Content-Type-Options': 'nosniff',
+      });
       response.end(content);
     } catch {
       response.writeHead(404).end('Not found');

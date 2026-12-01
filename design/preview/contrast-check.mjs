@@ -65,6 +65,9 @@ export async function measureArtContrast(browser, base) {
     });
     try {
       const page = await context.newPage();
+      // Use the same rendering function directly in the Canvas 2D fallback to
+      // sample deterministic phases while off, without a ticking worker.
+      await page.addInitScript(() => { window.Worker = undefined; });
       await page.goto(base);
       await page.locator('h1').waitFor();
       if (probe.largeText) await page.addStyleTag({ content: ':root { font-size: 200% !important; }' });

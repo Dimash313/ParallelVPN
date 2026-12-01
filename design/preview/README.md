@@ -46,7 +46,9 @@ with independent phases, amplitudes and harmonics. The four scenes wrap on an
 message stays stationary.
 
 Only the current visible hero animates. Canvas pixels and topology are bounded,
-paths are batched by tone and drawing is capped at 30 Hz. Reduced motion and the
+paths are batched by tone and drawing is capped at 30 Hz. OffscreenCanvas
+lets a dedicated worker draw when supported. A local Canvas 2D renderer
+provides the same scene when worker creation or startup fails. Reduced motion and the
 saved off setting keep a static pose. The animation pauses when the hero is
 offscreen, the document is hidden, or the Battery Status API reports at most
 20% charge while unplugged. All art is decorative and silent.

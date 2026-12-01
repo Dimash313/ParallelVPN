@@ -32,6 +32,31 @@ async function pageAt(options, init) {
       window.canvasDraws.set(this.canvas, (window.canvasDraws.get(this.canvas) || 0) + 1);
       return clear.apply(this, args);
     };
+    if (window.Worker) {
+      window.geometryWorkers = new Set();
+      window.Worker = class extends Worker {
+        constructor(...args) {
+          super(...args);
+          window.geometryWorkers.add(this);
+        }
+
+        terminate() {
+          window.geometryWorkers.delete(this);
+          super.terminate();
+        }
+      };
+    }
+    const probe = new OffscreenCanvas(32, 32).getContext('2d', { willReadFrequently: true });
+    window.geometryPixels = () => {
+      const canvas = document.querySelector('.geometry');
+      if (!canvas) return '';
+      probe.clearRect(0, 0, 32, 32);
+      probe.drawImage(canvas, 0, 0, 32, 32);
+      const pixels = probe.getImageData(0, 0, 32, 32).data;
+      let signature = 0;
+      for (let i = 3; i < pixels.length; i += 4) signature = (Math.imul(signature, 31) + pixels[i]) | 0;
+      return String(signature);
+    };
   });
   page.on('pageerror', error => issues.push(error.message));
   page.on('console', event => { if (event.type() === 'error') issues.push(event.text()); });
@@ -70,18 +95,21 @@ async function screenshot(page, name) {
   await page.screenshot({ path: resolve(artifactDirectory, name + '.png'), scale: 'css', animations: 'disabled' });
 }
 
-const canvasDraws = page => page.locator('.geometry').evaluate(node => window.canvasDraws.get(node) || 0);
+const signature = page => page.evaluate(() => window.geometryPixels());
 
 async function assertStatic(page) {
-  await page.waitForFunction(() => window.canvasDraws.has(document.querySelector('.geometry')));
-  const initial = await canvasDraws(page);
+  await page.waitForFunction(() => !['', '0'].includes(window.geometryPixels()));
+  // Let a frame already being committed by the worker reach the canvas.
+  await page.waitForTimeout(100);
+  const initial = await signature(page);
   await page.waitForTimeout(230);
-  assert.equal(await canvasDraws(page), initial);
+  assert.equal(await signature(page), initial);
 }
 
 async function assertAnimated(page) {
-  const steps = await canvasDraws(page);
-  await page.waitForFunction(value => window.canvasDraws.get(document.querySelector('.geometry')) > value, steps);
+  await page.waitForFunction(() => !['', '0'].includes(window.geometryPixels()));
+  const initial = await signature(page);
+  await page.waitForFunction(previous => window.geometryPixels() !== previous, initial);
 }
 
 async function contrast(page) {
@@ -210,16 +238,10 @@ try {
   for (const tab of ['home', 'devices', 'bonuses', 'help']) {
     await activate(mobile, tab);
     await assertAnimated(mobile);
-    const canvas = mobile.locator('.geometry');
-    const image = await canvas.evaluate(node => node.toDataURL());
-    await mobile.waitForFunction(previous => document.querySelector('.geometry').toDataURL() !== previous, image);
+    assert.equal(await mobile.evaluate(() => window.geometryWorkers.size), 1);
   }
-  assert.equal(await mobile.evaluate(() => [...window.canvasDraws.keys()].filter(node => node.isConnected).length), 1);
-  const disposedDraws = page => page.evaluate(() =>
-    [...window.canvasDraws].filter(([node]) => !node.isConnected).map(([, count]) => count));
-  const oldCanvases = await disposedDraws(mobile);
-  await mobile.waitForTimeout(200);
-  assert.deepEqual(await disposedDraws(mobile), oldCanvases);
+  await activate(mobile, 'profile');
+  assert.equal(await mobile.evaluate(() => window.geometryWorkers.size), 0);
   await activate(mobile, 'home');
   await mobile.emulateMedia({ reducedMotion: 'reduce' });
   await mobile.waitForFunction(() => document.documentElement.dataset.motion === 'off');
@@ -274,6 +296,32 @@ try {
   await auto.evaluate(() => window.setTelegramTheme('light'));
   assert.equal(await auto.locator('html').getAttribute('data-theme'), 'dark');
 
+  const fallback = await pageAt({ viewport: phone }, () => { window.Worker = undefined; });
+  await assertAnimated(fallback);
+  await activate(fallback, 'devices');
+  await assertAnimated(fallback);
+  const disposedDraws = () => fallback.evaluate(() =>
+    [...window.canvasDraws].filter(([node]) => !node.isConnected).map(([, count]) => count));
+  const oldCanvases = await disposedDraws();
+  assert.ok(oldCanvases.length);
+  await fallback.waitForTimeout(230);
+  assert.deepEqual(await disposedDraws(), oldCanvases);
+  await fallback.emulateMedia({ reducedMotion: 'reduce' });
+  await assertStatic(fallback);
+  await fallback.context().close();
+
+  const brokenWorker = await pageAt({ viewport: phone }, () => {
+    window.Worker = class extends Worker {
+      constructor(...args) {
+        super(...args);
+        queueMicrotask(() => this.dispatchEvent(new ErrorEvent('error', { cancelable: true })));
+      }
+    };
+  });
+  await assertAnimated(brokenWorker);
+  assert.ok(await brokenWorker.locator('.geometry').evaluate(node => window.canvasDraws.has(node)));
+  await brokenWorker.context().close();
+
   let layouts = 0;
   let accessibilityScans = 0;
   const incompleteRules = new Set();
@@ -322,7 +370,7 @@ try {
     node: process.version,
     layouts, darkContrast, lightContrast, artworkContrast,
     accessibility: { scans: accessibilityScans, violations: 0, manualReview: [...incompleteRules].sort() },
-    functionality: 'PASS: routes and Back, keyboard and skip link, dialog focus and device lifecycle, promo/Pulse and clipboard, FAQ, saved settings, RTL, Auto, animated frames and reduced motion; simulated visibility/battery and offscreen pause',
+    functionality: 'PASS: routes and Back, keyboard and skip link, dialog focus and device lifecycle, promo/Pulse and clipboard, FAQ, saved settings, RTL, Auto, worker and fallback frames and reduced motion; simulated visibility/battery and offscreen pause',
   });
 } finally {
   await browser.close();

@@ -12,24 +12,39 @@ const cpuSlowdown = 4;
 const windowMs = 2500;
 const panels = ['home', 'devices', 'bonuses', 'help'];
 
-async function measure(browser, base, panel, motion) {
+async function measure(browser, browserCdp, server, panel, motion, fallback = false) {
   const context = await browser.newContext({
     viewport, isMobile: true, hasTouch: true, deviceScaleFactor: 1,
     reducedMotion: motion === 'on' ? 'no-preference' : 'reduce',
   });
+  let decodedBytes = 0;
+  const countPayload = (request, response) => {
+    response.once('finish', () => {
+      if (request.method === 'GET' && response.statusCode === 200) {
+        decodedBytes += Number(response.getHeader('Content-Length'));
+      }
+    });
+  };
+  server.on('request', countPayload);
   try {
     const page = await context.newPage();
+    if (fallback) await page.addInitScript(() => { window.Worker = undefined; });
     const cdp = await context.newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuSlowdown });
     await cdp.send('Performance.enable');
-    await page.goto(base + '#' + panel);
+    await page.goto(previewUrl(server) + '#' + panel);
     await page.locator('.geometry').waitFor();
     await page.waitForTimeout(500);
     const stats = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics
       .map(({ name, value }) => [name, value]));
+    const rendererCpu = async () => (await browserCdp.send('SystemInfo.getProcessInfo')).processInfo
+      .filter(process => process.type === 'renderer')
+      .reduce((sum, process) => sum + process.cpuTime, 0);
+    const startCpu = await rendererCpu();
     const start = await stats();
     await page.waitForTimeout(windowMs);
     const finish = await stats();
+    const finishCpu = await rendererCpu();
     const display = await page.evaluate(duration => new Promise(resolve => {
       const intervals = [];
       const longTasks = [];
@@ -46,9 +61,7 @@ async function measure(browser, base, panel, motion) {
         }
         observer.disconnect();
         intervals.sort((a, b) => a - b);
-        const loaded = [...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')];
         resolve({
-          decodedBytes: loaded.reduce((sum, entry) => sum + entry.decodedBodySize, 0),
           frames: intervals.length,
           frameP95Ms: Number(intervals[Math.ceil(intervals.length * .95) - 1].toFixed(1)),
           over32msPct: Number((intervals.filter(ms => ms > 32).length / intervals.length * 100).toFixed(1)),
@@ -58,31 +71,38 @@ async function measure(browser, base, panel, motion) {
       requestAnimationFrame(frame);
     }), windowMs);
     return {
-      panel, motion, ...display,
+      panel, motion, decodedBytes, ...display,
       idleTaskMs: Math.round((finish.TaskDuration - start.TaskDuration) * 1000),
+      rendererCpuMs: Math.round((finishCpu - startCpu) * 1000),
       jsHeapMiB: Number((finish.JSHeapUsedSize / 2 ** 20).toFixed(2)),
     };
   } finally {
     await context.close();
+    server.off('request', countPayload);
   }
 }
 
 const browser = await launchPinnedBrowser();
+const browserCdp = await browser.newBrowserCDPSession();
 const baseline = await startPreview({ port: 0, source });
 const candidate = await startPreview({ port: 0 });
 try {
   const rows = [];
   for (const panel of panels) {
     for (const motion of ['on', 'off']) {
-      const before = await measure(browser, previewUrl(baseline), panel, motion);
-      const after = await measure(browser, previewUrl(candidate), panel, motion);
+      const before = await measure(browser, browserCdp, baseline, panel, motion);
+      const after = await measure(browser, browserCdp, candidate, panel, motion);
       rows.push({ before, after });
     }
+  }
+  const fallback = [];
+  for (const panel of ['home', 'bonuses']) {
+    fallback.push(await measure(browser, browserCdp, candidate, panel, 'on', true));
   }
   await report('benchmark.json', {
     previousHead, candidateHead, browser: browser.version(), node: process.version,
     environment: { platform: platform(), arch: arch(), kernel: release(), cpu: cpus()[0]?.model },
-    viewport, cpuSlowdown, windowMs, rows,
+    viewport, cpuSlowdown, windowMs, rows, fallback,
   });
 } finally {
   await browser.close();

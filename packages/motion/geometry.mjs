@@ -188,12 +188,15 @@ export function createGeometry(family, width, height) {
   return (ctx, phase, theme) => effect(ctx, phase, palettes[theme]);
 }
 
-export function mountGeometry(canvas, { family, mirror, theme }) {
+export function createRenderer(canvas, { family, mirror, theme }) {
   const ctx = canvas.getContext('2d');
-  if (!ctx) return { update() {}, dispose() {} };
+  if (!ctx) throw new Error('Canvas 2D is unavailable');
+  const requestFrame = globalThis.requestAnimationFrame
+    ? globalThis.requestAnimationFrame.bind(globalThis)
+    : callback => setTimeout(() => callback(performance.now()), frameMs);
+  const cancelFrame = globalThis.cancelAnimationFrame?.bind(globalThis) || clearTimeout;
   let effect;
   let enabled = false;
-  let visible = true;
   let phaseTime = 0;
   let previous;
   let frame;
@@ -215,44 +218,36 @@ export function mountGeometry(canvas, { family, mirror, theme }) {
       previous = now;
       draw();
     }
-    frame = requestAnimationFrame(tick);
+    frame = requestFrame(tick);
   }
 
   function schedule() {
-    if (enabled && visible && effect) {
-      frame ??= requestAnimationFrame(tick);
+    if (enabled && effect) {
+      frame ??= requestFrame(tick);
     } else if (frame !== undefined) {
-      cancelAnimationFrame(frame);
+      cancelFrame(frame);
       frame = undefined;
       previous = undefined;
     }
   }
 
-  const resize = new ResizeObserver(([entry]) => {
-    ({ width, height } = entry.contentRect);
-    if (!width || !height) {
-      effect = undefined;
-      schedule();
-      return;
-    }
-    const scale = Math.min(devicePixelRatio || 1, 1.15, Math.sqrt(maxPixels / (width * height)));
-    canvas.width = Math.max(1, Math.floor(width * scale));
-    canvas.height = Math.max(1, Math.floor(height * scale));
-    const x = canvas.width / width;
-    ctx.setTransform(mirror ? -x : x, 0, 0, canvas.height / height, mirror ? canvas.width : 0, 0);
-    effect = createGeometry(family, width, height);
-    draw();
-    schedule();
-  });
-  resize.observe(canvas);
-
-  const intersection = new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting;
-    schedule();
-  });
-  intersection.observe(canvas.parentElement);
-
   return {
+    resize(size) {
+      ({ width, height } = size);
+      if (!width || !height) {
+        effect = undefined;
+        schedule();
+        return;
+      }
+      const scale = Math.min(size.pixelRatio, 1.15, Math.sqrt(maxPixels / (width * height)));
+      canvas.width = Math.max(1, Math.floor(width * scale));
+      canvas.height = Math.max(1, Math.floor(height * scale));
+      const x = canvas.width / width;
+      ctx.setTransform(mirror ? -x : x, 0, 0, canvas.height / height, mirror ? canvas.width : 0, 0);
+      effect = createGeometry(family, width, height);
+      draw();
+      schedule();
+    },
     update({ mode, theme: nextTheme }) {
       const repaint = nextTheme !== currentTheme || (mode === 'off' && phaseTime !== 0);
       currentTheme = nextTheme;
@@ -264,8 +259,96 @@ export function mountGeometry(canvas, { family, mirror, theme }) {
     dispose() {
       enabled = false;
       schedule();
+    },
+  };
+}
+
+function workerRenderer(canvas, options, fallback) {
+  if (typeof Worker !== 'function' || !canvas.transferControlToOffscreen) return null;
+  const worker = new Worker(new URL('./render-worker.mjs', import.meta.url), { type: 'module' });
+  try {
+    const surface = canvas.transferControlToOffscreen();
+    worker.addEventListener('error', event => {
+      event.preventDefault();
+      fallback();
+    }, { once: true });
+    worker.postMessage({ type: 'init', surface, options }, [surface]);
+  } catch (error) {
+    worker.terminate();
+    throw error;
+  }
+  return {
+    resize: size => worker.postMessage({ type: 'resize', size }),
+    update: appearance => worker.postMessage({ type: 'appearance', appearance }),
+    dispose: () => worker.terminate(),
+  };
+}
+
+export function mountGeometry(canvas, options) {
+  let target = canvas;
+  let renderer;
+  let appearance = { mode: 'off', theme: options.theme };
+  let visible = true;
+  let size;
+  let disposed = false;
+
+  const sync = () => renderer?.update({
+    theme: appearance.theme,
+    mode: !visible && appearance.mode === 'on' ? 'paused' : appearance.mode,
+  });
+
+  function useMainThread() {
+    try {
+      renderer = createRenderer(target, options);
+    } catch {
+      // The card's CSS background remains available without a canvas context.
+      renderer = undefined;
+    }
+  }
+
+  function fallback() {
+    if (disposed) return;
+    renderer?.dispose();
+    const replacement = target.cloneNode();
+    resize.unobserve(target);
+    target.replaceWith(replacement);
+    target = replacement;
+    useMainThread();
+    if (size) renderer?.resize(size);
+    sync();
+    resize.observe(target);
+  }
+
+  const resize = new ResizeObserver(([entry]) => {
+    const { width, height } = entry.contentRect;
+    size = { width, height, pixelRatio: devicePixelRatio || 1 };
+    renderer?.resize(size);
+  });
+
+  try {
+    renderer = workerRenderer(canvas, options, fallback);
+    if (!renderer) useMainThread();
+  } catch {
+    fallback();
+  }
+  resize.observe(target);
+  const intersection = new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    sync();
+  });
+  intersection.observe(target.parentElement);
+
+  return {
+    update(next) {
+      if (next.mode === appearance.mode && next.theme === appearance.theme) return;
+      appearance = next;
+      sync();
+    },
+    dispose() {
+      disposed = true;
       resize.disconnect();
       intersection.disconnect();
+      renderer?.dispose();
     },
   };
 }
