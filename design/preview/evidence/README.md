@@ -3,7 +3,7 @@
 [Issue #4](https://github.com/Dimash313/ParallelVPN/issues/4),
 [CTO assignment](https://github.com/Dimash313/ParallelVPN/issues/4#issuecomment-7319382429)
 and [VIS-01–05 audit](https://github.com/Dimash313/ParallelVPN/issues/7#issuecomment-7314239308).
-Synchronized main: `5344ba446bad2428c480a1059aad2f1e8947ef0e`, including
+Synchronized main `6d5016b642586aa4d2392939b51bab2141881a7f` includes
 the engineering integration at `8296ba4e1cadb610d8605dbdaa5a4b53855b885e`.
 The [draft PR](https://github.com/Dimash313/ParallelVPN/pull/6) records the
 submitted head and the exact-head Visual CI results. The committed example
