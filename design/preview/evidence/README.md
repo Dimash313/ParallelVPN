@@ -47,13 +47,14 @@ BASELINE_TREE=/tmp/parallelvpn-visual-baseline EVIDENCE_DIR=/tmp/parallelvpn-vis
 The script serves both revisions from separate disposable loopback listeners.
 Each row uses a 360 × 800 mobile viewport, Chromium headless shell 151 and
 4× CDP CPU throttling. Each foreground idle sample measures 2.5 seconds
-of CDP main-thread tasks, renderer process CPU and JS heap without polling
-frames. Renderer CPU includes worker work. A separate
+of CDP main-thread tasks and JS heap without polling frames. A separate
 2.5-second sample measures display intervals with `requestAnimationFrame`
 and counts long tasks. The motion-off comparison uses system reduced motion
 on both revisions. Frame intervals measure the browser display cadence.
-The candidate caps canvas geometry paints at 30 Hz and uses OffscreenCanvas
-where supported. The server counts payloads including worker module requests.
+The candidate caps canvas geometry paints at 30 Hz with OffscreenCanvas and
+at 20 Hz on its Canvas 2D fallback. The server counts payloads including
+worker module requests. The benchmark measures renderer process CPU, including
+worker work, in a separate 1.5-second sample with CPU slowdown disabled.
 Chromium, runner OS, fonts, CPU and cache conditions can affect results. CDP
 throttling and desktop worker scheduling provide an emulation sample.
 

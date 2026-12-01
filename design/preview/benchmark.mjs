@@ -10,6 +10,7 @@ const candidateHead = verifyCiHead();
 const viewport = { width: 360, height: 800 };
 const cpuSlowdown = 4;
 const windowMs = 2500;
+const rendererCpuWindowMs = 1500;
 const panels = ['home', 'devices', 'bonuses', 'help'];
 
 async function measure(browser, browserCdp, server, panel, motion, fallback = false) {
@@ -37,14 +38,9 @@ async function measure(browser, browserCdp, server, panel, motion, fallback = fa
     await page.waitForTimeout(500);
     const stats = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics
       .map(({ name, value }) => [name, value]));
-    const rendererCpu = async () => (await browserCdp.send('SystemInfo.getProcessInfo')).processInfo
-      .filter(process => process.type === 'renderer')
-      .reduce((sum, process) => sum + process.cpuTime, 0);
-    const startCpu = await rendererCpu();
     const start = await stats();
     await page.waitForTimeout(windowMs);
     const finish = await stats();
-    const finishCpu = await rendererCpu();
     const display = await page.evaluate(duration => new Promise(resolve => {
       const intervals = [];
       const longTasks = [];
@@ -70,10 +66,24 @@ async function measure(browser, browserCdp, server, panel, motion, fallback = fa
       };
       requestAnimationFrame(frame);
     }), windowMs);
+    // Chrome's artificial CPU slowdown itself consumes process CPU. Sample
+    // actual renderer time (including workers) with slowdown disabled.
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    await page.waitForTimeout(200);
+    const rendererCpu = async () => new Map((await browserCdp.send('SystemInfo.getProcessInfo')).processInfo
+      .filter(process => process.type === 'renderer')
+      .map(process => [process.id, process.cpuTime]));
+    const startCpu = await rendererCpu();
+    await page.waitForTimeout(rendererCpuWindowMs);
+    const finishCpu = await rendererCpu();
+    const cpuSeconds = [...finishCpu].reduce((sum, [pid, cpu]) => sum + cpu - (startCpu.get(pid) || 0), 0);
+    if (!finishCpu.size || !Number.isFinite(decodedBytes) || decodedBytes <= 0) {
+      throw new Error('Benchmark did not capture renderer CPU or payload bytes');
+    }
     return {
       panel, motion, decodedBytes, ...display,
       idleTaskMs: Math.round((finish.TaskDuration - start.TaskDuration) * 1000),
-      rendererCpuMs: Math.round((finishCpu - startCpu) * 1000),
+      rendererCpuMs: Math.round(cpuSeconds * 1000),
       jsHeapMiB: Number((finish.JSHeapUsedSize / 2 ** 20).toFixed(2)),
     };
   } finally {
@@ -102,7 +112,7 @@ try {
   await report('benchmark.json', {
     previousHead, candidateHead, browser: browser.version(), node: process.version,
     environment: { platform: platform(), arch: arch(), kernel: release(), cpu: cpus()[0]?.model },
-    viewport, cpuSlowdown, windowMs, rows, fallback,
+    viewport, cpuSlowdown, windowMs, rendererCpuWindowMs, rows, fallback,
   });
 } finally {
   await browser.close();

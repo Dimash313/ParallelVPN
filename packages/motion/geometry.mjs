@@ -2,8 +2,6 @@
 // few batched paths. Canvas size, scene complexity and refresh rate are bounded.
 export const loopMs = 18_000;
 const tau = Math.PI * 2;
-const frameMs = 1000 / 30;
-const maxPixels = 320_000;
 const tones = [.14, .22, .33, .44, .56, .68];
 const palettes = {
   dark: tones.map(alpha => `rgb(224 226 232 / ${alpha})`),
@@ -188,9 +186,12 @@ export function createGeometry(family, width, height) {
   return (ctx, phase, theme) => effect(ctx, phase, palettes[theme]);
 }
 
-export function createRenderer(canvas, { family, mirror, theme }) {
+export function createRenderer(canvas, { family, mirror, theme, fallback = false }) {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D is unavailable');
+  const frameMs = 1000 / (fallback ? 20 : 30);
+  const maxPixels = fallback ? 160_000 : 320_000;
+  const maxPixelRatio = fallback ? .85 : 1.15;
   const requestFrame = globalThis.requestAnimationFrame
     ? globalThis.requestAnimationFrame.bind(globalThis)
     : callback => setTimeout(() => callback(performance.now()), frameMs);
@@ -239,7 +240,7 @@ export function createRenderer(canvas, { family, mirror, theme }) {
         schedule();
         return;
       }
-      const scale = Math.min(size.pixelRatio, 1.15, Math.sqrt(maxPixels / (width * height)));
+      const scale = Math.min(size.pixelRatio, maxPixelRatio, Math.sqrt(maxPixels / (width * height)));
       canvas.width = Math.max(1, Math.floor(width * scale));
       canvas.height = Math.max(1, Math.floor(height * scale));
       const x = canvas.width / width;
@@ -299,7 +300,7 @@ export function mountGeometry(canvas, options) {
 
   function useMainThread() {
     try {
-      renderer = createRenderer(target, options);
+      renderer = createRenderer(target, { ...options, fallback: true });
     } catch {
       // The card's CSS background remains available without a canvas context.
       renderer = undefined;
