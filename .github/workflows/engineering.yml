@@ -35,6 +35,12 @@ jobs:
         run: make bootstrap
       - name: Lint, typecheck, test, build and inventory
         run: make check
+      - name: PostgreSQL migrations and transaction tests
+        env:
+          PARALLEL_PG_BIN: /usr/lib/postgresql/16/bin
+        run: |
+          "$PARALLEL_PG_BIN/postgres" --version
+          uv run --no-sync pytest tests/backend
       - name: Test installed wheels and synthetic HTTP integration
         run: |
           uv pip install --no-deps --reinstall dist/parallelvpn_*.whl
