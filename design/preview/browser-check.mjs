@@ -1,18 +1,23 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { languages, translate } from './locale.mjs';
+import { artifactDirectory, launchPinnedBrowser, report, verifyCiHead } from './browser-tools.mjs';
+import { measureArtContrast } from './contrast-check.mjs';
+import { previewUrl, startPreview } from './serve.mjs';
 
+const commit = verifyCiHead();
 const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const base = process.env.PREVIEW_URL || 'http://127.0.0.1:3000/design/preview/';
-const evidence = new URL('evidence/', import.meta.url);
+const axeSource = require.resolve('axe-core/axe.min.js');
+const browser = await launchPinnedBrowser();
+const server = await startPreview({ port: 0 });
+const base = previewUrl(server);
+assert.equal(server.address().address, '127.0.0.1');
 const tabs = ['home', 'devices', 'bonuses', 'help', 'profile'];
 const wide = { width: 1440, height: 900 };
 const phone = { width: 390, height: 844 };
 const issues = [];
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 const appOrigin = new URL(base).origin;
 const msg = (lang, key) => translate(lang, key);
 
@@ -20,6 +25,14 @@ async function pageAt(options, init) {
   const context = await browser.newContext(options);
   const page = await context.newPage();
   if (init) await page.addInitScript(init);
+  await page.addInitScript(() => {
+    const clear = CanvasRenderingContext2D.prototype.clearRect;
+    window.canvasDraws = new Map();
+    CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+      window.canvasDraws.set(this.canvas, (window.canvasDraws.get(this.canvas) || 0) + 1);
+      return clear.apply(this, args);
+    };
+  });
   page.on('pageerror', error => issues.push(error.message));
   page.on('console', event => { if (event.type() === 'error') issues.push(event.text()); });
   page.on('request', request => {
@@ -51,10 +64,24 @@ async function noOverflow(page, label) {
 
 async function screenshot(page, name) {
   if (!process.env.CAPTURE) return;
-  await mkdir(evidence, { recursive: true });
+  await mkdir(artifactDirectory, { recursive: true });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(420);
-  await page.screenshot({ path: fileURLToPath(new URL(name + '.png', evidence)), scale: 'css', animations: 'disabled' });
+  await page.screenshot({ path: resolve(artifactDirectory, name + '.png'), scale: 'css', animations: 'disabled' });
+}
+
+const canvasDraws = page => page.locator('.geometry').evaluate(node => window.canvasDraws.get(node) || 0);
+
+async function assertStatic(page) {
+  await page.waitForFunction(() => window.canvasDraws.has(document.querySelector('.geometry')));
+  const initial = await canvasDraws(page);
+  await page.waitForTimeout(230);
+  assert.equal(await canvasDraws(page), initial);
+}
+
+async function assertAnimated(page) {
+  const steps = await canvasDraws(page);
+  await page.waitForFunction(value => window.canvasDraws.get(document.querySelector('.geometry')) > value, steps);
 }
 
 async function contrast(page) {
@@ -133,6 +160,8 @@ try {
   await desktop.locator('#promo').fill('demo50');
   await desktop.locator('#promo').press('Enter');
   assert.equal(await desktop.locator('#promo-result').textContent(), translate('ru', 'promoSuccess', { value: '50' }));
+  assert.equal(await desktop.locator('.pulse-light').evaluate(node => getComputedStyle(node).animationName), 'pulse');
+  assert.equal(await desktop.locator('#notice').evaluate(node => getComputedStyle(node).transform), 'none');
   await desktop.locator('#promo').press('Enter');
   assert.equal(await desktop.locator('#promo-result').textContent(), msg('ru', 'promoUsed'));
   await activate(desktop, 'home');
@@ -154,7 +183,7 @@ try {
   await desktop.locator('#motion-switch').uncheck();
   await activate(desktop, 'home');
   assert.equal(await desktop.locator('html').getAttribute('data-motion'), 'off');
-  assert.equal(await desktop.locator('.geometry').evaluate(node => getComputedStyle(node).animationName), 'none');
+  await assertStatic(desktop);
   assert.equal(await desktop.getByRole('meter').getAttribute('aria-valuemax'), '170');
   await desktop.reload();
   assert.equal(await desktop.locator('html').getAttribute('lang'), 'ar');
@@ -178,15 +207,43 @@ try {
   await activate(mobile, 'devices');
   await screenshot(mobile, 'rtl-devices-ar');
   await activate(mobile, 'home');
+  for (const tab of ['home', 'devices', 'bonuses', 'help']) {
+    await activate(mobile, tab);
+    await assertAnimated(mobile);
+    const canvas = mobile.locator('.geometry');
+    const image = await canvas.evaluate(node => node.toDataURL());
+    await mobile.waitForFunction(previous => document.querySelector('.geometry').toDataURL() !== previous, image);
+  }
+  assert.equal(await mobile.evaluate(() => [...window.canvasDraws.keys()].filter(node => node.isConnected).length), 1);
+  const disposedDraws = page => page.evaluate(() =>
+    [...window.canvasDraws].filter(([node]) => !node.isConnected).map(([, count]) => count));
+  const oldCanvases = await disposedDraws(mobile);
+  await mobile.waitForTimeout(200);
+  assert.deepEqual(await disposedDraws(mobile), oldCanvases);
+  await activate(mobile, 'home');
   await mobile.emulateMedia({ reducedMotion: 'reduce' });
   await mobile.waitForFunction(() => document.documentElement.dataset.motion === 'off');
+  await assertStatic(mobile);
   await mobile.emulateMedia({ reducedMotion: 'no-preference' });
   await mobile.waitForFunction(() => document.documentElement.dataset.motion === 'on');
   await mobile.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  assert.equal(await mobile.locator('.geometry').evaluate(node => getComputedStyle(node).animationPlayState), 'paused');
+  await mobile.waitForFunction(() => document.documentElement.dataset.motion === 'paused');
+  await assertStatic(mobile);
+  await mobile.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await assertAnimated(mobile);
+  await mobile.setViewportSize({ width: phone.width, height: 475 });
+  await mobile.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await mobile.waitForFunction(() => document.querySelector('.art').getBoundingClientRect().bottom < 0);
+  await mobile.waitForTimeout(100);
+  await assertStatic(mobile);
+  await mobile.evaluate(() => window.scrollTo(0, 0));
+  await assertAnimated(mobile);
 
   const auto = await pageAt({ locale: 'es-ES', viewport: phone, colorScheme: 'light' }, () => {
     let callback;
@@ -203,9 +260,10 @@ try {
     };
   });
   assert.equal(await auto.locator('html').getAttribute('lang'), 'en');
-  await auto.waitForFunction(() => getComputedStyle(document.querySelector('.geometry')).animationPlayState === 'paused');
+  await auto.waitForFunction(() => document.documentElement.dataset.motion === 'paused');
+  await assertStatic(auto);
   await auto.evaluate(() => window.chargeDevice());
-  await auto.waitForFunction(() => getComputedStyle(document.querySelector('.geometry')).animationPlayState === 'running');
+  await assertAnimated(auto);
   await auto.locator('#top-theme').selectOption('auto');
   assert.equal(await auto.locator('html').getAttribute('data-theme'), 'light');
   await auto.emulateMedia({ colorScheme: 'dark' });
@@ -226,8 +284,8 @@ try {
     const narrow = settings.viewport.width < 760;
     const matrix = await pageAt({ viewport: settings.viewport, isMobile: narrow, hasTouch: narrow, reducedMotion: 'reduce' });
     if (settings.scaleText) await matrix.addStyleTag({ content: ':root { font-size: 200% !important; }' });
-    const scanAccessibility = process.env.AXE_SOURCE && settings.viewport.width === phone.width;
-    if (scanAccessibility) await matrix.addScriptTag({ path: process.env.AXE_SOURCE });
+    const scanAccessibility = settings.viewport.width === phone.width;
+    if (scanAccessibility) await matrix.addScriptTag({ path: axeSource });
     for (const language of Object.keys(languages)) {
       await matrix.locator('#top-language').selectOption(language);
       for (const theme of ['dark', 'light']) {
@@ -254,56 +312,19 @@ try {
   }
 
   await Promise.all([desktop, mobile, auto].map(testPage => testPage.context().close()));
-  const perf = await browser.newContext({ locale: 'en-GB', viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true });
-  const page = await perf.newPage();
-  const cdp = await perf.newCDPSession(page);
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-  await cdp.send('Performance.enable');
-  await page.goto(base, { waitUntil: 'load' });
-  await page.locator('.geometry').waitFor();
-  await page.waitForTimeout(500);
-  const stats = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(({ name, value }) => [name, value]));
-  const before = await stats();
-  await page.waitForTimeout(5000);
-  const after = await stats();
-  const sample = await page.evaluate(() => new Promise(resolve => {
-    const frames = [];
-    const longTasks = [];
-    const observer = new PerformanceObserver(list => longTasks.push(...list.getEntries()));
-    observer.observe({ type: 'longtask' });
-    const start = performance.now();
-    let previous;
-    const frame = now => {
-      if (previous !== undefined) frames.push(now - previous);
-      previous = now;
-      if (now - start < 5000) {
-        requestAnimationFrame(frame);
-        return;
-      }
-      observer.disconnect();
-      const timings = [performance.getEntriesByType('navigation')[0], ...performance.getEntriesByType('resource')];
-      frames.sort((a, b) => a - b);
-      resolve({
-        domContentLoadedMs: Math.round(timings[0].domContentLoadedEventEnd),
-        transferBytes: timings.reduce((sum, entry) => sum + entry.transferSize, 0),
-        decodedBytes: timings.reduce((sum, entry) => sum + entry.decodedBodySize, 0),
-        frames: frames.length,
-        frameP95Ms: Math.round(frames[Math.ceil(frames.length * .95) - 1] * 10) / 10,
-        frameOver32msPct: Number((frames.filter(frameTime => frameTime > 32).length / frames.length * 100).toFixed(1)),
-        longTasks: longTasks.length,
-      });
-    };
-    requestAnimationFrame(frame);
-  }));
-  sample.idleTaskDurationMs = Math.round((after.TaskDuration - before.TaskDuration) * 1000);
-  sample.usedJsHeapMiB = Number((after.JSHeapUsedSize / 2 ** 20).toFixed(2));
+  assert.equal(layouts, 120);
+  assert.equal(accessibilityScans, 30);
+  const artworkContrast = await measureArtContrast(browser, base);
   assert.deepEqual(issues, []);
-  console.log(JSON.stringify({
-    browser: browser.version(), layouts, darkContrast, lightContrast,
+  await report('chromium.json', {
+    commit,
+    browser: browser.version(),
+    node: process.version,
+    layouts, darkContrast, lightContrast, artworkContrast,
     accessibility: { scans: accessibilityScans, violations: 0, manualReview: [...incompleteRules].sort() },
-    functionality: 'PASS: routing and browser Back, keyboard tabs and skip link, dialog focus and device lifecycle, promo and clipboard, FAQ, persisted settings, RTL, Auto with system and mocked Telegram, reduced motion and simulated visibility and battery changes',
-    performance: sample,
-  }, null, 2));
+    functionality: 'PASS: routes and Back, keyboard and skip link, dialog focus and device lifecycle, promo/Pulse and clipboard, FAQ, saved settings, RTL, Auto, animated frames and reduced motion; simulated visibility/battery and offscreen pause',
+  });
 } finally {
   await browser.close();
+  server.close();
 }

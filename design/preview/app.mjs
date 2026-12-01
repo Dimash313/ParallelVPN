@@ -14,7 +14,7 @@ const narrow = matchMedia('(max-width: 760px)');
 const prefs = getPreferences();
 const session = createDemoSession();
 let current = readRoute();
-let unmountArt = () => {};
+let geometry;
 let noticeTimer;
 let dialogTrigger;
 
@@ -200,9 +200,12 @@ function paintPanel(enter = false) {
 }
 
 function drawArt() {
-  unmountArt();
+  geometry?.dispose();
   const canvas = main.querySelector('.geometry');
-  unmountArt = canvas ? mountGeometry(canvas, canvas.dataset.family, root.dataset.theme === 'light') : () => {};
+  geometry = canvas && mountGeometry(canvas, {
+    family: canvas.dataset.family, mirror: root.dir === 'rtl', theme: root.dataset.theme,
+  });
+  geometry?.update({ mode: root.dataset.motion, theme: root.dataset.theme });
 }
 
 function updateBrand() {
@@ -220,10 +223,8 @@ function updateBrand() {
 function updateAppearance() {
   const resolved = themeFor(prefs.theme);
   root.dataset.motion = motionState(prefs.motion);
-  if (root.dataset.theme !== resolved) {
-    root.dataset.theme = resolved;
-    drawArt();
-  }
+  root.dataset.theme = resolved;
+  geometry?.update({ mode: root.dataset.motion, theme: resolved });
   updateBrand();
   document.querySelector('meta[name="theme-color"]').content = resolved === 'dark' ? '#080808' : '#f4f4f4';
   const themeIcon = document.querySelector('#theme-icon');
@@ -265,13 +266,8 @@ function selectTabWithKeys(event) {
 
 function showNotice(message) {
   clearTimeout(noticeTimer);
-  notice.removeAttribute('data-pulse');
-  notice.innerHTML = `${icon('check')}<span>${message}</span>`;
-  requestAnimationFrame(() => { notice.dataset.pulse = 'true'; });
-  noticeTimer = setTimeout(() => {
-    notice.replaceChildren();
-    notice.removeAttribute('data-pulse');
-  }, 3800);
+  notice.innerHTML = `<span class="pulse-light" aria-hidden="true"></span>${icon('check')}<span>${message}</span>`;
+  noticeTimer = setTimeout(() => notice.replaceChildren(), 3800);
 }
 
 function openDeviceDialog(trigger) {

@@ -1,96 +1,271 @@
+// Scene geometry is prepared only on resize. Frames stream vertices into a
+// few batched paths. Canvas size, scene complexity and refresh rate are bounded.
+export const loopMs = 18_000;
 const tau = Math.PI * 2;
+const frameMs = 1000 / 30;
+const maxPixels = 320_000;
+const tones = [.14, .22, .33, .44, .56, .68];
+const palettes = {
+  dark: tones.map(alpha => `rgb(224 226 232 / ${alpha})`),
+  light: tones.map(alpha => `rgb(34 36 42 / ${alpha * .61})`),
+};
 
-function trace(ctx, steps, point) {
-  ctx.beginPath();
-  for (let step = 0; step <= steps; step++) {
-    const [x, y] = point(step / steps);
-    if (step === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.stroke();
-}
-
-function flow(ctx, w, h, ink) {
-  ctx.lineWidth = 0.7;
-  for (let line = 0; line < 78; line++) {
-    const t = line / 77 - .5;
-    const shine = .19 + .44 * Math.pow(Math.cos(t * Math.PI), 3);
-    ctx.strokeStyle = ink(shine);
-    trace(ctx, 110, p => {
-      const phase = p * 6.05 - 1.1;
-      const envelope = Math.sin(Math.PI * (.12 + p * .81));
-      const curl = t * (.32 + envelope * .93);
-      const twist = Math.sin(phase) * .58 + Math.cos(phase * .62) * .32;
-      return [
-        w * (-.12 + p * 1.27 + curl * .17 * Math.cos(phase + t * .9)),
-        h * (.76 - p * .46 + .19 * Math.sin(phase + .2) + curl * twist * 1.6),
-      ];
-    });
-  }
-}
-
-function core(ctx, w, h, ink) {
-  for (let line = 0; line < 33; line++) {
-    const tilt = -1 + line / 16;
-    const angle = -.52;
-    ctx.strokeStyle = ink(.18 + .28 * (1 - Math.abs(tilt)));
-    trace(ctx, 96, p => {
-      const phase = p * tau;
-      const x = Math.cos(phase) * w * (.28 + line * .002);
-      const y = Math.sin(phase) * h * tilt * .43;
-      return [w * .58 + x * Math.cos(angle) - y * Math.sin(angle),
-        h * .51 + x * Math.sin(angle) + y * Math.cos(angle)];
-    });
-  }
-}
-
-function mesh(ctx, w, h, ink) {
-  const project = (u, v) => [
-    w * (.04 + u * .92 + .12 * Math.sin(v * 3 - .75)),
-    h * (.04 + v * .88 + .12 * Math.sin(u * 8 + v * 3) * Math.sin(Math.PI * v)),
-  ];
-  for (let line = 0; line <= 25; line++) {
-    const q = line / 25;
-    ctx.strokeStyle = ink(.17 + .26 * Math.sin(Math.PI * q));
-    trace(ctx, 70, p => project(p, q));
-    trace(ctx, 70, p => project(q, p));
-  }
-}
-
-function particles(ctx, w, h, ink) {
-  for (let i = 0; i < 410; i++) {
-    const t = i / 410;
-    const scatter = Math.sin(i * 127.1) * Math.cos(i * 47.3);
-    const band = i % 2 ? .12 : -.12;
-    const x = w * (.06 + .94 * t + .05 * scatter);
-    const y = h * (.68 - .49 * t + band + .19 * Math.sin(t * 8) + .35 * scatter);
-    ctx.fillStyle = ink(.18 + .52 * Math.abs(Math.sin(i * 97.9)));
+function strokeStrands(ctx, colors, count, steps, group, vertex) {
+  for (let tone = 0; tone < colors.length; tone++) {
     ctx.beginPath();
-    ctx.arc(x, y, .65 + .75 * Math.abs(scatter), 0, tau);
-    ctx.fill();
+    for (let index = 0; index < count; index++) {
+      if (group(index) !== tone) continue;
+      const offset = index * (steps + 1);
+      vertex(offset, true);
+      for (let step = 1; step <= steps; step++) vertex(offset + step, false);
+    }
+    ctx.strokeStyle = colors[tone];
+    ctx.stroke();
   }
+}
+
+function flow(width, height, compact) {
+  const count = compact ? 48 : 67;
+  const steps = compact ? 37 : 55;
+  const vertices = new Float32Array(count * (steps + 1) * 6);
+  for (let line = 0; line < count; line++) {
+    const strand = line / (count - 1) - .5;
+    for (let step = 0; step <= steps; step++) {
+      const u = step / steps;
+      const phase = 6.15 * u - 1.22;
+      const envelope = Math.sin(Math.PI * (.10 + .83 * u));
+      const curl = strand * (.34 + .96 * envelope);
+      const travel = 9.3 * u + strand * 1.9;
+      const swell = .015 + envelope * .075;
+      const twist = .58 * Math.sin(phase) + .32 * Math.cos(phase * .62);
+      const j = (line * (steps + 1) + step) * 6;
+      vertices[j] = width * (-.14 + u * 1.27 + curl * .17 * Math.cos(phase + strand * .9));
+      vertices[j + 1] = height * (.74 - .46 * u + .188 * Math.sin(phase + .2) + curl * twist * 1.6);
+      vertices[j + 2] = width * .052 * envelope * Math.cos(travel) * (strand + .31);
+      vertices[j + 3] = width * .052 * envelope * Math.sin(travel) * (strand + .31);
+      vertices[j + 4] = height * swell * Math.sin(travel) * (.72 + strand * .84);
+      vertices[j + 5] = height * swell * Math.cos(travel) * (.72 + strand * .84);
+    }
+  }
+  const group = line => 1 + Math.floor((1 - Math.abs(2 * line / (count - 1) - 1)) * 4.99);
+  return (ctx, phase, colors) => {
+    const c = Math.cos(phase);
+    const s = Math.sin(phase);
+    ctx.lineWidth = .67;
+    strokeStrands(ctx, colors, count, steps, group, (index, start) => {
+      const j = index * 6;
+      const x = vertices[j] + c * vertices[j + 2] + s * vertices[j + 3];
+      const y = vertices[j + 1] + c * vertices[j + 4] - s * vertices[j + 5];
+      if (start) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+  };
+}
+
+function core(width, height, compact) {
+  const count = compact ? 17 : 23;
+  const steps = compact ? 42 : 60;
+  const radius = Math.min(width * .46, height * .42);
+  const centerX = width * .65;
+  const centerY = height * .51;
+  const vertices = new Float32Array(count * (steps + 1) * 3);
+  for (let orbit = 0; orbit < count; orbit++) {
+    const incline = -.77 + orbit / (count - 1) * 1.54;
+    const r = 1 - .18 * Math.abs(incline);
+    for (let step = 0; step <= steps; step++) {
+      const angle = tau * step / steps;
+      const along = Math.cos(angle) * r;
+      const across = Math.sin(angle) * r;
+      const j = (orbit * (steps + 1) + step) * 3;
+      vertices[j] = along;
+      vertices[j + 1] = across * Math.cos(incline);
+      vertices[j + 2] = across * Math.sin(incline);
+    }
+  }
+  const group = orbit => orbit === 0 || orbit === count - 1 ? 4 : (orbit % 3 ? 1 : 2);
+  return (ctx, phase, colors) => {
+    const yaw = phase + .56;
+    const pitch = -.31 + Math.sin(phase) * .18;
+    const sy = Math.sin(yaw);
+    const cy = Math.cos(yaw);
+    const sp = Math.sin(pitch);
+    const cp = Math.cos(pitch);
+    ctx.lineWidth = .8;
+    strokeStrands(ctx, colors, count, steps, group, (index, start) => {
+      const j = index * 3;
+      const x = vertices[j] * cy + vertices[j + 2] * sy;
+      const z = vertices[j + 2] * cy - vertices[j] * sy;
+      const y = vertices[j + 1] * cp - z * sp;
+      const perspective = 1 / (1.28 - .36 * (z * cp + vertices[j + 1] * sp));
+      const px = centerX + (x + y * .29) * radius * perspective;
+      const py = centerY + (y - x * .29) * radius * perspective;
+      if (start) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+  };
+}
+
+function mesh(width, height, compact) {
+  const across = compact ? 14 : 19;
+  const count = across * 2;
+  const steps = compact ? 25 : 38;
+  const vertices = new Float32Array(count * (steps + 1) * 5);
+  for (let line = 0; line < count; line++) {
+    for (let step = 0; step <= steps; step++) {
+      const q = (line % across) / (across - 1);
+      const p = step / steps;
+      const [u, v] = line < across ? [p, q] : [q, p];
+      const phase = u * 8.1 + v * 6.2;
+      const j = (line * (steps + 1) + step) * 5;
+      const shape = Math.sin(Math.PI * v) * (.68 + .32 * u);
+      vertices[j] = width * (.04 + u * (.73 + .22 * v) + .12 * (1 - v));
+      vertices[j + 1] = height * (.22 + .62 * v - .17 * u);
+      vertices[j + 2] = shape * Math.sin(phase);
+      vertices[j + 3] = shape * Math.cos(phase);
+      vertices[j + 4] = Math.sin(5.5 * u - 8.4 * v) * shape * .046;
+    }
+  }
+  const group = line => line % 5 === 0 ? 2 : 1;
+  return (ctx, phase, colors) => {
+    const c = Math.cos(phase);
+    const s = Math.sin(phase);
+    ctx.lineWidth = .72;
+    strokeStrands(ctx, colors, count, steps, group, (index, start) => {
+      const j = index * 5;
+      const depth = .15 * (vertices[j + 2] * c + vertices[j + 3] * s) + vertices[j + 4];
+      const x = vertices[j] + depth * width * .13;
+      const y = vertices[j + 1] - depth * height;
+      if (start) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+  };
+}
+
+function particles(width, height, compact) {
+  const count = compact ? 142 : 242;
+  const groups = [[], [], [], [], [], []];
+  for (let index = 0; index < count; index++) {
+    const t = index / count;
+    const scatter = Math.sin(index * 127.1) * Math.cos(index * 47.3);
+    const band = index % 2 ? .102 : -.102;
+    const phase = index * 2.399963;
+    groups[1 + index % 5].push({
+      x: width * (.06 + .91 * t + .061 * scatter),
+      y: height * (.72 - .49 * t + band + .12 * Math.sin(t * 7.4) + .25 * scatter),
+      dx: width * (.019 + .028 * Math.abs(scatter)),
+      dy: height * (.032 + .057 * Math.abs(Math.sin(index * 14.4))),
+      c: Math.cos(phase),
+      s: Math.sin(phase),
+      radius: .55 + Math.abs(scatter) * 1.05,
+      harmonic: index % 3 === 0,
+    });
+  }
+  return (ctx, phase, colors) => {
+    const c = Math.cos(phase);
+    const s = Math.sin(phase);
+    const c2 = c * c - s * s;
+    const s2 = 2 * s * c;
+    for (let tone = 1; tone < colors.length; tone++) {
+      ctx.beginPath();
+      for (const particle of groups[tone]) {
+        const cos = particle.harmonic ? c2 : c;
+        const sin = particle.harmonic ? s2 : s;
+        const x = particle.x + particle.dx * (particle.c * cos - particle.s * sin);
+        const y = particle.y + particle.dy * (particle.s * cos + particle.c * sin);
+        ctx.moveTo(x + particle.radius, y);
+        ctx.arc(x, y, particle.radius, 0, tau);
+      }
+      ctx.fillStyle = colors[tone];
+      ctx.fill();
+    }
+  };
 }
 
 const scenes = { flow, core, mesh, particles };
 
-// Rasterize geometry on size or theme changes. The ambient loop animates only
-// the resulting layer. It has no frame callback or continuous canvas writes.
-export function mountGeometry(canvas, family, isLight) {
+export function createGeometry(family, width, height) {
+  const effect = scenes[family](width, height, width < 525);
+  return (ctx, phase, theme) => effect(ctx, phase, palettes[theme]);
+}
+
+export function mountGeometry(canvas, { family, mirror, theme }) {
   const ctx = canvas.getContext('2d');
-  if (!ctx) return () => {};
+  if (!ctx) return { update() {}, dispose() {} };
+  let effect;
+  let enabled = false;
+  let visible = true;
+  let phaseTime = 0;
+  let previous;
+  let frame;
+  let width = 0;
+  let height = 0;
+  let currentTheme = theme;
+
   const draw = () => {
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
-    if (!w || !h) return;
-    const scale = Math.min(devicePixelRatio || 1, 1.5, 1350 / w);
-    canvas.width = Math.round(w * scale);
-    canvas.height = Math.round(h * scale);
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    ctx.lineWidth = .75;
-    const rgb = isLight ? '36 36 40' : '216 218 225';
-    scenes[family](ctx, w, h, alpha => `rgb(${rgb} / ${alpha * (isLight ? .62 : 1)})`);
+    if (!effect) return;
+    ctx.clearRect(0, 0, width, height);
+    effect(ctx, phaseTime / loopMs * tau, currentTheme);
   };
-  const observer = new ResizeObserver(draw);
-  observer.observe(canvas);
-  return () => observer.disconnect();
+
+  function tick(now) {
+    previous ??= now;
+    const elapsed = now - previous;
+    if (elapsed >= frameMs - 1) {
+      phaseTime = (phaseTime + Math.min(elapsed, 120)) % loopMs;
+      previous = now;
+      draw();
+    }
+    frame = requestAnimationFrame(tick);
+  }
+
+  function schedule() {
+    if (enabled && visible && effect) {
+      frame ??= requestAnimationFrame(tick);
+    } else if (frame !== undefined) {
+      cancelAnimationFrame(frame);
+      frame = undefined;
+      previous = undefined;
+    }
+  }
+
+  const resize = new ResizeObserver(([entry]) => {
+    ({ width, height } = entry.contentRect);
+    if (!width || !height) {
+      effect = undefined;
+      schedule();
+      return;
+    }
+    const scale = Math.min(devicePixelRatio || 1, 1.15, Math.sqrt(maxPixels / (width * height)));
+    canvas.width = Math.max(1, Math.floor(width * scale));
+    canvas.height = Math.max(1, Math.floor(height * scale));
+    const x = canvas.width / width;
+    ctx.setTransform(mirror ? -x : x, 0, 0, canvas.height / height, mirror ? canvas.width : 0, 0);
+    effect = createGeometry(family, width, height);
+    draw();
+    schedule();
+  });
+  resize.observe(canvas);
+
+  const intersection = new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    schedule();
+  });
+  intersection.observe(canvas.parentElement);
+
+  return {
+    update({ mode, theme: nextTheme }) {
+      const repaint = nextTheme !== currentTheme || (mode === 'off' && phaseTime !== 0);
+      currentTheme = nextTheme;
+      enabled = mode === 'on';
+      if (mode === 'off') phaseTime = 0;
+      if (repaint) draw();
+      schedule();
+    },
+    dispose() {
+      enabled = false;
+      schedule();
+      resize.disconnect();
+      intersection.disconnect();
+    },
+  };
 }

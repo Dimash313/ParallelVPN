@@ -62,8 +62,8 @@ a { color: inherit; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
 .icon { flex: none; vertical-align: middle; }
 code { font: .9em ui-monospace, "Courier New", monospace; letter-spacing: .035em; }
-.skip { position: fixed; inset-block-start: .5rem; inset-inline-start: .75rem; transform: translateY(-200%); z-index: 10; }
-.skip:focus { transform: none; background: var(--surface); color: var(--text); padding: .7rem 1rem; border-radius: 10px; }
+.skip { position: fixed; inset-block-start: .5rem; inset-inline-start: .75rem; clip-path: inset(50%); z-index: 10; }
+.skip:focus { clip-path: none; background: var(--surface); color: var(--text); padding: .7rem 1rem; border-radius: 10px; }
 
 .workspace { display: grid; grid-template-columns: clamp(205px, 17.4vw, 264px) minmax(0, 1fr); min-block-size: 100dvh; }
 .rail {
@@ -353,6 +353,7 @@ body, .rail, .card, .topbar, .quick-control {
   .hero-mark { inset-block-start: .85rem; inset-inline-end: .85rem; inline-size: 2.25rem; block-size: 2.25rem; border-radius: 9px; }
   .hero-mark img { inline-size: 1.2rem; }
   .geometry { inline-size: 94%; inset-inline-end: -21%; opacity: .7; }
+  .sub-hero .geometry { opacity: .46; }
   .art::after { background: linear-gradient(90deg, var(--panel) 18%, transparent 86%); }
   [dir="rtl"] .art::after { background: linear-gradient(270deg, var(--panel) 18%, transparent 86%); }
   .notice { inset-block-end: calc(4.75rem + env(safe-area-inset-bottom)); }

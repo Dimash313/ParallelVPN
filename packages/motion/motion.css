@@ -5,15 +5,6 @@
   --theme-time: 350ms;
 }
 
-.geometry {
-  animation: ambient 17s ease-in-out infinite;
-}
-
-[data-motion="paused"] .geometry,
-[data-low-battery="true"] .geometry {
-  animation-play-state: paused;
-}
-
 .scene[data-entry="true"] {
   animation: reveal var(--tab-time) var(--ease) both;
 }
@@ -22,13 +13,25 @@
   transform: scale(.98);
 }
 
-.notice[data-pulse="true"] {
+.notice { isolation: isolate; }
+
+.pulse-light {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: radial-gradient(ellipse at 15% 50%, var(--text), transparent 70%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+[dir="rtl"] .pulse-light { scale: -1 1; }
+
+[data-motion="on"] .pulse-light {
   animation: pulse 600ms var(--ease) both;
 }
 
-[data-motion="off"] .geometry,
-[data-motion="off"] .scene,
-[data-motion="off"] .notice {
+[data-motion="off"] .scene, [data-motion="paused"] .scene {
   animation: none;
 }
 
@@ -39,20 +42,14 @@
 
 [data-motion="off"] :is(.button, .tab, .quick-control):active { transform: none; }
 
-@keyframes ambient {
-  0%, 100% { transform: translate3d(-1.5%, 1%, 0) scale(1.015); }
-  50% { transform: translate3d(2%, -1%, 0) scale(1.075); }
-}
-
 @keyframes reveal {
-  from { opacity: .5; transform: translateY(6px); }
+  from { opacity: .55; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes pulse {
-  0% { opacity: .5; transform: translateY(6px) scale(.98); }
-  45% { opacity: 1; transform: translateY(0) scale(1.02); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
+  0%, 100% { opacity: 0; }
+  31% { opacity: .075; }
 }
 
 @media (prefers-reduced-motion: reduce) {

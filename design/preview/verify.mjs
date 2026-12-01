@@ -5,6 +5,32 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { demo, createDemoSession } from './demo.mjs';
 import { languages, messageKeys, translate, formatDate, formatNumber } from './locale.mjs';
+import { createGeometry, loopMs } from '../../packages/motion/geometry.mjs';
+
+assert.ok(loopMs >= 12_000 && loopMs <= 20_000);
+for (const family of ['flow', 'core', 'mesh', 'particles']) {
+  const draw = createGeometry(family, 390, 280);
+  const vertices = phase => {
+    const points = [];
+    const record = (x, y) => points.push([x, y]);
+    draw({ beginPath() {}, stroke() {}, fill() {}, moveTo: record, lineTo: record, arc: record }, phase, 'dark');
+    return points;
+  };
+  const initial = vertices(0);
+  const halfway = vertices(Math.PI * .6);
+  const seam = vertices(2 * Math.PI);
+  assert.ok(initial.length > 100, family);
+  assert.equal(initial.length, halfway.length, family);
+  assert.equal(initial.length, seam.length, family);
+  const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  assert.ok(initial.every((p, index) => distance(p, seam[index]) < .001), family + ' loop seam');
+  // A changing pairwise distance rules out translating, or rigidly rotating,
+  // an unchanged planar drawing.
+  const distances = points => points.map((point, index) => distance(point, points[(index + 57) % points.length]));
+  const changed = distances(halfway);
+  const ratios = distances(initial).flatMap((value, i) => value > .1 ? [changed[i] / value] : []);
+  assert.ok(Math.max(...ratios) - Math.min(...ratios) > .05, family + ' internal movement');
+}
 
 for (const lang of Object.keys(languages)) {
   assert.deepEqual(messageKeys(lang), messageKeys('en'));
@@ -47,4 +73,4 @@ for (const folder of ['./', '../../packages/ui/', '../../packages/motion/']) {
     assert.equal(result.status, 0, file);
   }
 }
-console.log('PASS: locale parity and English fallback; demo limits, removal and promo idempotency; brand checksums; JavaScript syntax.');
+console.log('PASS: locale parity, demo lifecycle, brand checksums, looping and internal motion, JavaScript syntax.');

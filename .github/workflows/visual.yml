@@ -1,0 +1,59 @@
+name: Visual
+
+on:
+  pull_request:
+    paths:
+      - "design/preview/**"
+      - "packages/branding/**"
+      - "packages/motion/**"
+      - "packages/ui/**"
+      - ".github/workflows/visual.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: visual-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Visual checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    defaults:
+      run:
+        working-directory: design/preview
+    env:
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+      CAPTURE: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+      - name: Install isolated locked tools and Chromium
+        run: |
+          npm ci --ignore-scripts
+          ./node_modules/.bin/playwright install --with-deps --only-shell chromium
+      - name: Verify exact checkout and test the prototype
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          npm run check
+          EVIDENCE_DIR="$RUNNER_TEMP/visual-evidence" npm test
+      - name: Benchmark before and after
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/visual-baseline" 3240d34d746c1496e7a79b735bbe55eaffd3a149
+          BASELINE_TREE="$RUNNER_TEMP/visual-baseline" EVIDENCE_DIR="$RUNNER_TEMP/visual-evidence" npm run benchmark
+      - name: Record the five motion previews
+        run: EVIDENCE_DIR="$RUNNER_TEMP/visual-evidence" npm run capture:motion
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: visual-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/visual-evidence/
+          if-no-files-found: error
+          retention-days: 14

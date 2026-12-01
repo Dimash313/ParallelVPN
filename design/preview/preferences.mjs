@@ -33,9 +33,11 @@ export function themeFor(choice) {
   return color === 'dark' || color === 'light' ? color : desktopDark.matches ? 'dark' : 'light';
 }
 
+let lowBattery = false;
+
 export function motionState(enabled) {
   if (!enabled || reduced.matches) return 'off';
-  return document.hidden ? 'paused' : 'on';
+  return document.hidden || lowBattery ? 'paused' : 'on';
 }
 
 export function watchAppearance(update) {
@@ -45,7 +47,8 @@ export function watchAppearance(update) {
   telegram()?.onEvent?.('themeChanged', update);
   navigator.getBattery?.().then(battery => {
     const updateBattery = () => {
-      document.documentElement.dataset.lowBattery = String(!battery.charging && battery.level <= 0.2);
+      lowBattery = !battery.charging && battery.level <= 0.2;
+      update();
     };
     battery.addEventListener('chargingchange', updateBattery);
     battery.addEventListener('levelchange', updateBattery);

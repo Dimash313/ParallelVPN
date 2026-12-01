@@ -1,96 +1,76 @@
-# PARALLEL-VISUAL-001 verification
+# PARALLEL-VISUAL-001 revision evidence
 
-Scope: G02 visual prototype for [Issue #4](https://github.com/Dimash313/ParallelVPN/issues/4).
-Base: `80bd5d95165a119f6cbd4f19de89de3a247f676e`.
-The draft PR description identifies the submitted HEAD. Visual approval and
-independent review are pending.
+[Issue #4](https://github.com/Dimash313/ParallelVPN/issues/4),
+[CTO assignment](https://github.com/Dimash313/ParallelVPN/issues/4#issuecomment-7319382429)
+and [VIS-01–05 audit](https://github.com/Dimash313/ParallelVPN/issues/7#issuecomment-7314239308).
+Synchronized main: `8296ba4e1cadb610d8605dbdaa5a4b53855b885e`.
+The [draft PR](https://github.com/Dimash313/ParallelVPN/pull/6) records the
+submitted head and the exact-head Visual CI results. The committed example
+reports identify the implementation revision used to capture them.
 
-## Screenshots
+## Artifacts
 
-Captured from the running prototype in Chromium.
-
-| Screen | Theme and viewport | Screenshot |
+| Scene | Screenshots | Motion preview |
 | --- | --- | --- |
-| Russian Overview | Dark, 1440 × 900 | [PNG](dark-overview-ru.png) |
-| English Overview | Light, 390 × 972 | [PNG](light-overview-en.png) |
-| Arabic Devices with visible navigation focus | Dark, RTL, 390 × 844 | [PNG](rtl-devices-ar.png) |
-| Arabic Overview after reloading with ambient motion disabled | Light, RTL, 390 × 972 | [PNG](rtl-motion-off-ar.png) |
+| Flow | [Dark RU desktop](dark-overview-ru.png), [Light EN mobile](light-overview-en.png) | [WebM](flow.webm) |
+| Core | [Dark AR RTL mobile, visible keyboard focus](rtl-devices-ar.png) | [WebM](core.webm) |
+| Mesh | Help in Light | [WebM](mesh.webm) |
+| Particles | Bonuses in Dark | [WebM](particles.webm) |
+| Pulse | Successful demo promo | [WebM](pulse.webm) |
+| Static Flow | [Light AR RTL, user motion off after reload](rtl-motion-off-ar.png) | — |
 
-## Reproduce
+The first four WebMs record a full live loop from the prototype. Pulse
+records the glow triggered by entering `DEMO50`. All clips are silent.
+
+## Audit disposition
+
+| ID | Revision evidence | Remaining gate |
+| --- | --- | --- |
+| VIS-01 | Same-browser comparison against the original PR head, motion on and off for all four scenes, documented target budgets and physical-device protocol. [Benchmark](benchmark.json) | Approval of budgets and actual low-end Android Chrome and Telegram WebView measurements. |
+| VIS-02 | Layout and axe matrix, keyboard and focus assertions, bounded artwork contrast measured across render phases, pause and reduced-motion assertions, working-interface captures. [Chromium report](chromium.json) | Full manual accessibility review including screen readers and system scaling, locale validation on device, and founder visual approval. [Checklist](manual.md) |
+| VIS-03 | Isolated npm lock, required axe and the pinned Chromium headless shell, read-only exact-HEAD workflow with captures and result files. [Visual workflow](../../../.github/workflows/visual.yml) | Independent re-review of the submitted SHA. |
+| VIS-04 | Original attachment opened and verified. Six logo exports match the source ZIP byte-for-byte. Project permission is recorded with the source hash and verification command. [Provenance](../../../packages/branding/README.md) | Reviewer needs access to the original attachment and permission record to independently confirm provenance. |
+| VIS-05 | IPv4 loopback default, verified by the browser suite. Explicit `--lan` for temporary isolated development. [Run instructions](../README.md) | Ready for re-review. |
+
+## Reproduce the emulated comparison
+
+With the locked tooling installed as in the [preview README](../README.md),
+run from the repository root:
 
 ```sh
-npm --prefix design/preview run check
-npm --prefix design/preview run dev
+git worktree add --detach /tmp/parallelvpn-visual-baseline 3240d34d746c1496e7a79b735bbe55eaffd3a149
+BASELINE_TREE=/tmp/parallelvpn-visual-baseline EVIDENCE_DIR=/tmp/parallelvpn-visual-results \
+  npm --prefix design/preview run benchmark
 ```
 
-In another terminal with Playwright 1.62.1 and Chromium available, run:
+The script serves both revisions from separate disposable loopback listeners.
+Each row uses a 360 × 800 mobile viewport, Chromium headless shell 151 and
+4× CDP CPU throttling. Each foreground idle sample measures 2.5 seconds
+of CDP main-thread tasks and JS heap without polling frames. A separate
+2.5-second sample measures display intervals with `requestAnimationFrame`
+and counts long tasks. The motion-off comparison uses system reduced motion
+on both revisions. Frame intervals measure the browser display cadence.
+The candidate caps canvas geometry paints at 30 Hz. Chromium, runner OS,
+fonts, CPU and cache conditions can affect results.
 
-```sh
-node design/preview/browser-check.mjs
-```
+## Proposed device acceptance budgets
 
-Set `PLAYWRIGHT_MODULE` if Playwright is installed outside the working
-directory, `CHROMIUM_PATH` for a system Chromium, `AXE_SOURCE` to the
-axe-core 4.11.1 browser script for the optional accessibility scan, and
-`CAPTURE=1` to regenerate the screenshots.
-
-## Verified
-
-- The Node checks cover locale parity and the English fallback, registration
-  limits, removal, promo idempotency, brand SHA-256 and JavaScript syntax.
-- Browser checks cover the selected tab and panel, Back, the skip link,
-  directional keyboard navigation, accessible names, modal focus and Escape,
-  device limit and empty states, promo success and errors, clipboard, FAQ,
-  persisted language/theme/motion, Auto with emulated system and mocked
-  Telegram settings, reduced motion and simulated visibility and battery events.
-- Four layout settings cover the five screens in each language and each
-  explicit theme. The settings are 1440 × 900, 390 × 844, 320 × 740, and
-  320 × 740 with 200% root text size. Each combination checks navigation,
-  active-panel semantics and horizontal overflow. All 120 combinations passed.
-- axe-core 4.11.1 reported zero automated violations across 30 scans at
-  390 × 844. Its color-contrast rule flagged some elements for manual review.
-- Contrast checks use computed palette colors for text, inputs, focus
-  and progress indicators. The sampled text pairs were at least 6.10:1 in
-  both themes. The sampled non-text pairs were at least 3.83:1 in Dark
-  and 3.57:1 in Light.
-
-## Performance
-
-[Chromium results](chromium.json) record the emulated samples. Both use a
-360 × 800 mobile viewport, 4× CPU throttling via CDP and five seconds
-of ambient animation on Overview. Frame timing comes from
-`requestAnimationFrame`. CPU task duration and JS heap come from CDP
-during the separate idle sample without the frame monitor.
-Encoded network bytes include response overhead. Decoded bytes count the
-app and its loaded assets. The run observed 71.2 KiB decoded,
-16.8 ms p95 frame interval, 1.4% of intervals above 32 ms, zero long tasks,
-128 ms of idle main-thread work, and 2.07 MiB of used JS heap.
-
-Proposed G02 budgets for a 60 Hz low-end Android reference device, subject to
-approval:
+These are proposed review thresholds. The representative low-end Android
+handset, environment and thresholds still require agreement. See the
+[manual checklist](manual.md) for the device protocol.
 
 | Metric | Proposed target |
 | --- | --- |
 | Decoded initial route | ≤ 120 KiB |
-| 95th-percentile frame interval | ≤ 24 ms |
-| Intervals above 32 ms | ≤ 2% |
-| Long tasks while Overview is idle | 0 per 5 sec |
-| Main-thread task duration while Overview is idle | ≤ 250 ms per 5 sec |
-| Used JS heap after the 5-second sample | ≤ 12 MiB |
-| Hidden tab or low battery when supported | Ambient compositor animation paused |
-| Reduced motion or user override | Static artwork and no decorative transitions |
+| 95th-percentile display frame interval at 60 Hz | ≤ 24 ms |
+| Intervals above 32 ms at 60 Hz | ≤ 2% |
+| Long tasks while a scene is visible and idle | 0 per 5 sec |
+| Main-thread task duration while visible and idle | ≤ 250 ms per 5 sec |
+| Used JS heap at end of idle sample | ≤ 12 MiB |
+| Hidden, offscreen or low battery when supported | No repeated canvas paints |
+| Reduced motion or user override | Static artwork and equivalent controls |
+| Twenty repeated tab changes | One attached canvas at most, no draws from disposed scenes, renderer memory stabilizes |
 
-For device acceptance, run the same scenario on the agreed Android model in
-Chrome and the Telegram WebView. Record the hardware, Android and browser
-versions, refresh rate, trace intervals, renderer memory and GPU activity
-over a visible run and a background run. Repeat with motion off and through
-repeated navigation. Review the budget and attach measured results to the
-submitted head.
-
-## Open acceptance items
-
-Physical Android and Telegram WebView performance, actual screen-reader
-sessions, device/system text scaling, a complete WCAG 2.2 AA review,
-independent review and founder visual approval remain pending. The desktop
-Chromium sample uses emulation. This Issue covers the Mini App, while bot
-media formats and Telegram edit fallbacks belong to a separate scope.
+The Chrome and Telegram WebView measurements, exact-device review and founder
+sign-off remain pending. Bot artwork and Telegram bot-media checks are outside
+this Mini App revision.

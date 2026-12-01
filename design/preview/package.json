@@ -4,6 +4,14 @@
   "type": "module",
   "scripts": {
     "dev": "node serve.mjs",
-    "check": "node verify.mjs"
+    "check": "node verify.mjs",
+    "test": "node browser-check.mjs",
+    "benchmark": "node benchmark.mjs",
+    "capture:motion": "node capture-motion.mjs"
+  },
+  "devDependencies": {
+    "axe-core": "4.11.1",
+    "playwright": "1.62.1",
+    "pngjs": "7.0.0"
   }
 }

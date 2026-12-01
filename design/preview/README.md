@@ -1,49 +1,83 @@
 # ParallelVPN Mini App · PARALLEL-VISUAL-001
 
-Issue [#4](https://github.com/Dimash313/ParallelVPN/issues/4), G02 scope,
-based on `80bd5d95165a119f6cbd4f19de89de3a247f676e`.
+G02 visual prototype for [Issue #4](https://github.com/Dimash313/ParallelVPN/issues/4)
+and the [CTO revision](https://github.com/Dimash313/ParallelVPN/issues/4#issuecomment-7319382429).
 
 ## Run the prototype
 
-From the repository root, use Node.js with ES module support.
+From the repository root, with Node 24.22.3:
 
 ```sh
 npm --prefix design/preview run dev
 ```
 
-Open <http://localhost:3000/design/preview/>. The prototype has no runtime
-package installation. Set `PORT` to start on a different port.
+Open <http://127.0.0.1:3000/design/preview/>. The development server listens
+only on IPv4 loopback by default. Set `PORT` to choose a different port.
+For an isolated LAN session with a test phone, explicitly opt in:
 
-- **Overview** shows an explicitly labeled demo subscription, its expiry,
-  a fixed traffic snapshot and the number of registered devices.
+```sh
+npm --prefix design/preview run dev -- --lan
+```
+
+LAN mode binds all IPv4 interfaces for a temporary development session.
+The interface requires no runtime packages. All application data is synthetic.
+The preview server provides a static development surface with no authentication.
+
+- **Overview** shows a sample subscription, expiry, a fixed traffic snapshot and registered devices.
 - **Devices** adds or removes synthetic registrations from five demo slots.
-- **Bonuses** copies a synthetic referral code and applies `DEMO50` once per
-  session. Returning to Overview shows the adjusted quota.
-- **Help** covers the demo subscription, devices, usage and connection scope.
-- **Profile** exposes language, appearance and a motion switch.
+- **Bonuses** copies a synthetic referral code and applies `DEMO50` once per session.
+- **Help** explains the demo subscription, devices, usage and connection scope.
+- **Profile** provides language, appearance and ambient motion controls.
 
-Device and promo changes reset on reload. Local storage holds only appearance,
-language and motion preferences. The prototype performs no account
-authentication, VPN connection, access credential generation or payment.
+Device and promo changes reset on reload. Local storage holds appearance,
+language and motion preferences. Auto follows an initialized Telegram bridge
+when supplied by its host, with system appearance as fallback. The standalone
+preview starts in Dark and takes its initial language from the browser, falling
+back to English. Arabic uses mirrored layout and localized numbers and dates
+with isolated LTR identifiers.
 
-The default theme is Dark. Explicit Dark and Light override Auto.
-Auto uses an initialized `Telegram.WebApp` bridge when supplied by the host,
-and otherwise follows `prefers-color-scheme`. The standalone preview uses
-the browser locale for its first language choice and falls back to English.
-Arabic mirrors the layout and localizes numbers and dates while keeping codes
-and the Latin product name isolated in LTR.
+## Geometry and motion
+
+The shared motion package prepares fixed scene data on resize. At each frame,
+Flow propagates a deformation across its strands, Core perspective-projects
+rotating orbits, Mesh sends depth ripples through a grid, and Particles drift
+with independent phases, amplitudes and harmonics. The four scenes wrap on an
+18-second cycle. Pulse adds a 600 ms light accent to a confirmation while the
+message stays stationary.
+
+Only the current visible hero animates. Canvas pixels and topology are bounded,
+paths are batched by tone and drawing is capped at 30 Hz. Reduced motion and the
+saved off setting keep a static pose. The animation pauses when the hero is
+offscreen, the document is hidden, or the Battery Status API reports at most
+20% charge while unplugged. All art is decorative and silent.
 
 `packages/ui` holds the shared tokens, controls and interface icons.
-`packages/branding` records the authorized archive, checksums and original
-exports. `packages/motion` implements Flow, Core, Mesh and Particles as
-original canvas geometry, plus a Pulse for form feedback. The app rasterizes
-the current artwork at a capped resolution and applies one transform loop.
-Static geometry remains visible with motion off or system reduced motion.
-The ambient loop pauses on visibility changes and when the Battery Status
-API reports low charge with no charger connected. The preview has no audio
-tracks or living-being imagery.
+`packages/branding` records permission for the original logo exports and
+how to verify them against the source ZIP.
 
-## Evidence
+## Verify
 
-The [verification report](evidence/README.md) records browser results,
-screenshots, proposed performance budgets and open acceptance items.
+```sh
+npm --prefix design/preview ci --ignore-scripts
+cd design/preview
+./node_modules/.bin/playwright install --only-shell chromium
+npm run check
+CAPTURE=1 npm test
+npm run capture:motion
+```
+
+The isolated lock pins Playwright 1.62.1 and its bundled Chromium headless shell
+151.0.7922.34 (revision 1234), axe-core 4.11.1 and pngjs 7.0.0.
+The lock records integrity and declared licenses: Apache-2.0 for Playwright,
+MPL-2.0 for axe-core, and MIT for pngjs and the optional macOS fsevents.
+These tools support development and tests. The app serves none of them.
+Playwright installs its pinned FFmpeg build for WebM capture. On Linux, use
+`playwright install --with-deps --only-shell chromium` if system libraries are
+missing.
+
+The browser suite starts a disposable loopback listener and fails when
+mandatory dependencies or the expected browser are missing. Set
+`EVIDENCE_DIR` to write captures and results to a separate directory.
+The Visual workflow tests the pull request HEAD and uploads artifacts named
+for that SHA. See the [evidence report](evidence/README.md) for comparison
+commands, results and open acceptance items.
