@@ -1,0 +1,61 @@
+:root {
+  --ease: cubic-bezier(.2, .75, .25, 1);
+  --press-time: 120ms;
+  --tab-time: 220ms;
+  --theme-time: 350ms;
+}
+
+.scene[data-entry="true"] {
+  animation: reveal var(--tab-time) var(--ease) both;
+}
+
+.button:active, .tab:active, .quick-control:active {
+  transform: scale(.98);
+}
+
+.notice { isolation: isolate; }
+
+.pulse-light {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: radial-gradient(ellipse at 15% 50%, var(--text), transparent 70%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+[dir="rtl"] .pulse-light { scale: -1 1; }
+
+[data-motion="on"] .pulse-light {
+  animation: pulse 600ms var(--ease) both;
+}
+
+[data-motion="off"] .scene, [data-motion="paused"] .scene {
+  animation: none;
+}
+
+[data-motion="off"] *, [data-motion="off"] *::before, [data-motion="off"] *::after {
+  transition-duration: 0s !important;
+  scroll-behavior: auto !important;
+}
+
+[data-motion="off"] :is(.button, .tab, .quick-control):active { transform: none; }
+
+@keyframes reveal {
+  from { opacity: .55; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 0; }
+  31% { opacity: .075; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}

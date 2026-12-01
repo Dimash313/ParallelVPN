@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { demo, createDemoSession } from './demo.mjs';
+import { languages, messageKeys, translate, formatDate, formatNumber } from './locale.mjs';
+import { createGeometry, loopMs } from '../../packages/motion/geometry.mjs';
+
+assert.ok(loopMs >= 12_000 && loopMs <= 20_000);
+function verifyGeometry(family, fallback) {
+  const draw = createGeometry(family, 390, 280, { fallback });
+  const vertices = phase => {
+    const points = [];
+    const record = (x, y) => points.push([x, y]);
+    draw({ beginPath() {}, stroke() {}, fill() {}, moveTo: record, lineTo: record, arc: record }, phase, 'dark');
+    return points;
+  };
+  const initial = vertices(0);
+  const halfway = vertices(Math.PI * .6);
+  const seam = vertices(2 * Math.PI);
+  assert.ok(initial.length > 100, family);
+  assert.equal(initial.length, halfway.length, family);
+  assert.equal(initial.length, seam.length, family);
+  const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  assert.ok(initial.every((p, index) => distance(p, seam[index]) < .001), family + ' loop seam');
+  // A changing pairwise distance rules out translating, or rigidly rotating,
+  // an unchanged planar drawing.
+  const distances = points => points.map((point, index) => distance(point, points[(index + 57) % points.length]));
+  const changed = distances(halfway);
+  const ratios = distances(initial).flatMap((value, i) => value > .1 ? [changed[i] / value] : []);
+  assert.ok(Math.max(...ratios) - Math.min(...ratios) > .05, family + ' internal movement');
+}
+
+for (const family of ['flow', 'core', 'mesh', 'particles']) {
+  verifyGeometry(family, false);
+  verifyGeometry(family, true);
+}
+
+assert.equal(new URL(demo.referralUrl).hostname, 'example.invalid');
+
+for (const lang of Object.keys(languages)) {
+  assert.deepEqual(messageKeys(lang), messageKeys('en'));
+  for (const key of messageKeys(lang)) assert.ok(translate(lang, key).trim(), key);
+  assert.ok(formatDate(lang, demo.until, true));
+  assert.ok(formatNumber(lang, demo.used));
+}
+assert.equal(translate('unknown', 'home'), translate('en', 'home'));
+
+const session = createDemoSession();
+assert.equal(session.devices.length, 2);
+assert.equal(session.add('unknown'), false);
+for (let i = 0; i < 3; i++) assert.equal(session.add('tablet'), true);
+assert.equal(session.available, 0);
+assert.equal(session.add('tablet'), false);
+assert.equal(new Set(session.devices.map(device => device.id)).size, demo.capacity);
+for (const { id } of session.devices) {
+  assert.equal(session.remove(id), true);
+  assert.equal(session.remove(id), false);
+}
+assert.equal(session.available, demo.capacity);
+assert.equal(session.apply('INVALID'), 'promoInvalid');
+assert.equal(session.allowance, demo.total);
+assert.equal(session.apply(' demo50 '), 'promoSuccess');
+assert.equal(session.apply('DEMO50'), 'promoUsed');
+assert.equal(session.allowance, demo.total + demo.bonus);
+assert.equal(createDemoSession().allowance, demo.total);
+
+const branding = new URL('../../packages/branding/', import.meta.url);
+const checksums = readFileSync(new URL('SHA256SUMS', branding), 'utf8').trim().split('\n');
+for (const line of checksums) {
+  const [expected, file] = line.split('  ');
+  const actual = createHash('sha256').update(readFileSync(new URL(file, branding))).digest('hex');
+  assert.equal(actual, expected, file);
+}
+for (const folder of ['./', '../../packages/ui/', '../../packages/motion/']) {
+  const directory = new URL(folder, import.meta.url);
+  for (const file of readdirSync(directory).filter(name => name.endsWith('.mjs'))) {
+    const result = spawnSync(process.execPath, ['--check', fileURLToPath(new URL(file, directory))], { stdio: 'inherit' });
+    assert.equal(result.status, 0, file);
+  }
+}
+console.log('PASS: locale parity, demo lifecycle, brand checksums, looping and internal motion, JavaScript syntax.');

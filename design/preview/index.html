@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-motion="off">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#080808">
+  <meta name="description" content="ParallelVPN Mini App visual prototype">
+  <title>ParallelVPN Mini App</title>
+  <link rel="icon" href="../../packages/branding/symbol-white.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../packages/ui/ui.css">
+  <link rel="stylesheet" href="../../packages/motion/motion.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#main" data-copy="skip">Skip to content</a>
+  <div class="workspace">
+    <aside class="rail">
+      <div class="rail-brand">
+        <img class="brand" width="817" height="142" src="../../packages/branding/horizontal-white.svg" alt="ParallelVPN">
+        <p data-copy="cabinet">Personal workspace</p>
+      </div>
+      <div class="tabs" role="tablist" aria-orientation="vertical"></div>
+      <div class="rail-bottom">
+        <span class="rail-symbol" aria-hidden="true"><img class="brand mark" width="20" height="15" src="../../packages/branding/symbol-white.svg" alt=""></span>
+        <div><strong data-copy="prototype">Prototype</strong><span data-copy="synthetic">Synthetic data</span></div>
+      </div>
+    </aside>
+    <div class="stage">
+      <header class="topbar">
+        <div class="topbar-title">
+          <img class="brand mobile-brand" width="817" height="142" src="../../packages/branding/horizontal-white.svg" alt="ParallelVPN">
+          <span class="topbar-desktop" data-copy="miniApp">Mini App</span>
+        </div>
+        <div class="topbar-actions">
+          <span class="demo-badge"><i></i><span data-copy="demo">Demo</span></span>
+          <div class="quick-language"></div>
+          <div class="quick-theme"></div>
+        </div>
+      </header>
+      <main id="main" tabindex="-1"></main>
+      <footer class="stage-footer">
+        <span data-copy="footnote">ParallelVPN · Visual prototype</span>
+        <span data-copy="synthetic">Synthetic data</span>
+      </footer>
+    </div>
+  </div>
+  <div id="notice" class="notice" role="status" aria-live="polite"></div>
+  <dialog id="dialog"></dialog>
+</body>
+</html>

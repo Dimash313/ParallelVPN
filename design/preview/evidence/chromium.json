@@ -1,0 +1,45 @@
+{
+  "commit": "7f4cd462a7c380574afb41aedebf78b78fb15c12",
+  "browser": "151.0.7922.34",
+  "node": "v24.22.3",
+  "layouts": 120,
+  "referralLayouts": 24,
+  "darkContrast": {
+    "text": 6.1,
+    "controls": 3.83
+  },
+  "lightContrast": {
+    "text": 6.1,
+    "controls": 3.57
+  },
+  "artworkContrast": {
+    "backgrounds": 192,
+    "weakest": {
+      "ratio": 5.57,
+      "label": "شارك دعوة عبر Telegram. هذا الرابط التجريبي لا يفتح بوتًا.",
+      "x": 31,
+      "y": 80,
+      "rgb": [
+        51,
+        51,
+        54
+      ],
+      "panel": "bonuses",
+      "theme": "dark",
+      "probe": {
+        "width": 390,
+        "height": 844,
+        "locale": "ar-EG"
+      },
+      "frame": 0
+    }
+  },
+  "accessibility": {
+    "scans": 30,
+    "violations": 0,
+    "manualReview": [
+      "color-contrast"
+    ]
+  },
+  "functionality": "PASS: routes and Back, keyboard and skip link, dialog focus and device lifecycle, promo/Pulse, invitation link, native-share mock, and clipboard/manual fallbacks, FAQ, saved settings, RTL, Auto, worker and fallback frames and reduced motion; simulated visibility/battery and offscreen pause"
+}
