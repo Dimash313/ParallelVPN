@@ -1,0 +1,31 @@
+{
+  "browser": "156.0.8078.79",
+  "layouts": 120,
+  "darkContrast": {
+    "text": 6.1,
+    "controls": 3.83
+  },
+  "lightContrast": {
+    "text": 6.1,
+    "controls": 3.57
+  },
+  "accessibility": {
+    "scans": 30,
+    "violations": 0,
+    "manualReview": [
+      "color-contrast"
+    ]
+  },
+  "functionality": "PASS: routing and browser Back, keyboard tabs and skip link, dialog focus and device lifecycle, promo and clipboard, FAQ, persisted settings, RTL, Auto with system and mocked Telegram, reduced motion and simulated visibility and battery changes",
+  "performance": {
+    "domContentLoadedMs": 787,
+    "transferBytes": 76469,
+    "decodedBytes": 72869,
+    "frames": 293,
+    "frameP95Ms": 16.8,
+    "frameOver32msPct": 1.4,
+    "longTasks": 0,
+    "idleTaskDurationMs": 128,
+    "usedJsHeapMiB": 2.07
+  }
+}

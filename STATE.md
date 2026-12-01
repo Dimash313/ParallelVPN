@@ -37,3 +37,14 @@ AUD-001: pre-merge protection gate clarified and current evidence recorded. AUD-
 1. Independent reviewer rechecks revised HEAD against all findings; formal account independence remains unresolved because prior report used PR author's connected identity.
 2. Founder reviews scope/architecture proposals and records G01 acceptance separately from merge authorization; verify main protection immediately before merge.
 3. After acceptance and merge, assign G02 and G03 workstreams. No production or real payment work authorized.
+
+## G02 draft · PARALLEL-VISUAL-001
+
+[Issue #4](https://github.com/Dimash313/ParallelVPN/issues/4) has an isolated
+Mini App prototype based on `80bd5d95165a119f6cbd4f19de89de3a247f676e`.
+The requester confirmed publication rights for the supplied logo in this
+repository. Source integrity and imported asset checksums are recorded in
+[branding](packages/branding/README.md). The [prototype evidence](design/preview/evidence/README.md)
+tracks the browser checks, screenshots, proposed performance budgets and
+remaining acceptance work. Independent review, representative Android and
+Telegram WebView checks, and founder visual approval remain open.
