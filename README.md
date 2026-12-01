@@ -2,7 +2,9 @@
 
 Telegram-first subscription VPN service with a unified account, privacy-first product design and a monochrome visual identity.
 
-**Status:** Product Foundation — pre-development. No production service or paid subscriptions are available.
+**Status:** Synthetic engineering foundation under review. No production service or paid subscriptions are available.
+
+For pinned tool versions, setup, checks and implementation limits, see [Engineering setup](ENGINEERING.md). Quick start: `make bootstrap`, then `make check`. The API, bot and worker contain development health checks only.
 
 ## Project documents
 - [Engineering rules](AGENTS.md)

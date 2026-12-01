@@ -1,0 +1,1289 @@
+[
+  {
+    "ecosystem": "npm",
+    "name": "@cacheable/memory",
+    "version": "2.2.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@cacheable/memory/2.2.0",
+    "upstream": "git+https://github.com/jaredwray/cacheable.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@cacheable/utils",
+    "version": "2.5.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@cacheable/utils/2.5.0",
+    "upstream": "git+https://github.com/jaredwray/cacheable.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@eslint-community/eslint-utils",
+    "version": "4.10.1",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@eslint-community/eslint-utils/4.10.1",
+    "upstream": "git+https://github.com/eslint-community/eslint-utils.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@eslint-community/regexpp",
+    "version": "4.12.4",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@eslint-community/regexpp/4.12.4",
+    "upstream": "git+https://github.com/eslint-community/regexpp.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@eslint/config-array",
+    "version": "0.23.7",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@eslint/config-array/0.23.7",
+    "upstream": "git+https://github.com/eslint/rewrite.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@eslint/config-helpers",
+    "version": "0.7.0",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@eslint/config-helpers/0.7.0",
+    "upstream": "git+https://github.com/eslint/rewrite.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@eslint/core",
+    "version": "1.2.1",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@eslint/core/1.2.1",
+    "upstream": "git+https://github.com/eslint/rewrite.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@eslint/object-schema",
+    "version": "3.0.5",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@eslint/object-schema/3.0.5",
+    "upstream": "git+https://github.com/eslint/rewrite.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@eslint/plugin-kit",
+    "version": "0.7.3",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@eslint/plugin-kit/0.7.3",
+    "upstream": "git+https://github.com/eslint/rewrite.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@humanfs/core",
+    "version": "0.19.2",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@humanfs/core/0.19.2",
+    "upstream": "git+https://github.com/humanwhocodes/humanfs.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@humanfs/node",
+    "version": "0.16.8",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@humanfs/node/0.16.8",
+    "upstream": "git+https://github.com/humanwhocodes/humanfs.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@humanfs/types",
+    "version": "0.15.0",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@humanfs/types/0.15.0",
+    "upstream": "git+https://github.com/humanwhocodes/humanfs.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@humanwhocodes/module-importer",
+    "version": "1.0.1",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@humanwhocodes/module-importer/1.0.1",
+    "upstream": "git+https://github.com/humanwhocodes/module-importer.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@humanwhocodes/retry",
+    "version": "0.4.3",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@humanwhocodes/retry/0.4.3",
+    "upstream": "git+https://github.com/humanwhocodes/retry.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@isaacs/nonrecursive-glob-match",
+    "version": "1.1.0",
+    "declared_license": "BlueOak-1.0.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/1.1.0",
+    "upstream": "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/1.1.0"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@keyv/bigmap",
+    "version": "1.3.1",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@keyv/bigmap/1.3.1",
+    "upstream": "git+https://github.com/jaredwray/keyv.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@keyv/serialize",
+    "version": "1.1.1",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@keyv/serialize/1.1.1",
+    "upstream": "git+https://github.com/jaredwray/keyv.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@types/esrecurse",
+    "version": "4.3.1",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@types/esrecurse/4.3.1",
+    "upstream": "https://github.com/DefinitelyTyped/DefinitelyTyped.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@types/estree",
+    "version": "1.0.11",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@types/estree/1.0.11",
+    "upstream": "https://github.com/DefinitelyTyped/DefinitelyTyped.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@types/json-schema",
+    "version": "7.0.15",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@types/json-schema/7.0.15",
+    "upstream": "https://github.com/DefinitelyTyped/DefinitelyTyped.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@types/node",
+    "version": "24.19.4",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@types/node/24.19.4",
+    "upstream": "https://github.com/DefinitelyTyped/DefinitelyTyped.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@typescript-eslint/eslint-plugin",
+    "version": "8.74.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@typescript-eslint/eslint-plugin/8.74.0",
+    "upstream": "https://github.com/typescript-eslint/typescript-eslint.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@typescript-eslint/parser",
+    "version": "8.74.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@typescript-eslint/parser/8.74.0",
+    "upstream": "https://github.com/typescript-eslint/typescript-eslint.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@typescript-eslint/project-service",
+    "version": "8.74.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@typescript-eslint/project-service/8.74.0",
+    "upstream": "https://github.com/typescript-eslint/typescript-eslint.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@typescript-eslint/scope-manager",
+    "version": "8.74.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@typescript-eslint/scope-manager/8.74.0",
+    "upstream": "https://github.com/typescript-eslint/typescript-eslint.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@typescript-eslint/tsconfig-utils",
+    "version": "8.74.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@typescript-eslint/tsconfig-utils/8.74.0",
+    "upstream": "https://github.com/typescript-eslint/typescript-eslint.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@typescript-eslint/type-utils",
+    "version": "8.74.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@typescript-eslint/type-utils/8.74.0",
+    "upstream": "https://github.com/typescript-eslint/typescript-eslint.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@typescript-eslint/types",
+    "version": "8.74.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@typescript-eslint/types/8.74.0",
+    "upstream": "https://github.com/typescript-eslint/typescript-eslint.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@typescript-eslint/typescript-estree",
+    "version": "8.74.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@typescript-eslint/typescript-estree/8.74.0",
+    "upstream": "https://github.com/typescript-eslint/typescript-eslint.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@typescript-eslint/utils",
+    "version": "8.74.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@typescript-eslint/utils/8.74.0",
+    "upstream": "https://github.com/typescript-eslint/typescript-eslint.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "@typescript-eslint/visitor-keys",
+    "version": "8.74.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/@typescript-eslint/visitor-keys/8.74.0",
+    "upstream": "https://github.com/typescript-eslint/typescript-eslint.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "acorn",
+    "version": "8.19.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/acorn/8.19.0",
+    "upstream": "git+https://github.com/acornjs/acorn.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "acorn-jsx",
+    "version": "5.3.2",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/acorn-jsx/5.3.2",
+    "upstream": "git+https://github.com/acornjs/acorn-jsx.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "ajv",
+    "version": "6.15.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/ajv/6.15.0",
+    "upstream": "git+https://github.com/ajv-validator/ajv.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "balanced-match",
+    "version": "4.0.4",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/balanced-match/4.0.4",
+    "upstream": "git://github.com/juliangruber/balanced-match.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "brace-expansion",
+    "version": "5.1.2",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/brace-expansion/5.1.2",
+    "upstream": "git+https://github.com/juliangruber/brace-expansion.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "cacheable",
+    "version": "2.5.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/cacheable/2.5.0",
+    "upstream": "git+https://github.com/jaredwray/cacheable.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "cross-spawn",
+    "version": "7.1.2",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/cross-spawn/7.1.2",
+    "upstream": "git+ssh://git@github.com/moxystudio/node-cross-spawn.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "debug",
+    "version": "4.4.3",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/debug/4.4.3",
+    "upstream": "git://github.com/debug-js/debug.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "deep-is",
+    "version": "0.1.4",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/deep-is/0.1.4",
+    "upstream": "git+ssh://git@github.com/thlorenz/deep-is.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "escape-string-regexp",
+    "version": "4.0.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/escape-string-regexp/4.0.0",
+    "upstream": "git+https://github.com/sindresorhus/escape-string-regexp.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "eslint",
+    "version": "10.16.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/eslint/10.16.0",
+    "upstream": "git+https://github.com/eslint/eslint.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "eslint-scope",
+    "version": "9.1.2",
+    "declared_license": "BSD-2-Clause",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/eslint-scope/9.1.2",
+    "upstream": "git+https://github.com/eslint/js.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "eslint-visitor-keys",
+    "version": "3.4.3",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/eslint-visitor-keys/3.4.3",
+    "upstream": "git+https://github.com/eslint/eslint-visitor-keys.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "eslint-visitor-keys",
+    "version": "5.0.1",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/eslint-visitor-keys/5.0.1",
+    "upstream": "git+https://github.com/eslint/js.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "espree",
+    "version": "11.2.0",
+    "declared_license": "BSD-2-Clause",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/espree/11.2.0",
+    "upstream": "git+https://github.com/eslint/js.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "esquery",
+    "version": "1.7.0",
+    "declared_license": "BSD-3-Clause",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/esquery/1.7.0",
+    "upstream": "git+https://github.com/estools/esquery.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "esrecurse",
+    "version": "4.3.0",
+    "declared_license": "BSD-2-Clause",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/esrecurse/4.3.0",
+    "upstream": "git+https://github.com/estools/esrecurse.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "estraverse",
+    "version": "5.3.0",
+    "declared_license": "BSD-2-Clause",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/estraverse/5.3.0",
+    "upstream": "git+ssh://git@github.com/estools/estraverse.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "esutils",
+    "version": "2.0.3",
+    "declared_license": "BSD-2-Clause",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/esutils/2.0.3",
+    "upstream": "git+ssh://git@github.com/estools/esutils.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "fast-deep-equal",
+    "version": "3.1.3",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/fast-deep-equal/3.1.3",
+    "upstream": "git+https://github.com/epoberezkin/fast-deep-equal.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "fast-json-stable-stringify",
+    "version": "2.1.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/fast-json-stable-stringify/2.1.0",
+    "upstream": "git://github.com/epoberezkin/fast-json-stable-stringify.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "fast-levenshtein",
+    "version": "2.0.6",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/fast-levenshtein/2.0.6",
+    "upstream": "git+https://github.com/hiddentao/fast-levenshtein.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "fdir",
+    "version": "6.5.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/fdir/6.5.0",
+    "upstream": "git+https://github.com/thecodrr/fdir.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "file-entry-cache",
+    "version": "11.1.5",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/file-entry-cache/11.1.5",
+    "upstream": "git+https://github.com/jaredwray/cacheable.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "find-up",
+    "version": "5.0.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/find-up/5.0.0",
+    "upstream": "git+https://github.com/sindresorhus/find-up.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "flat-cache",
+    "version": "6.1.23",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/flat-cache/6.1.23",
+    "upstream": "git+https://github.com/jaredwray/cacheable.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "flatted",
+    "version": "3.5.1",
+    "declared_license": "ISC",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/flatted/3.5.1",
+    "upstream": "git+https://github.com/WebReflection/flatted.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "glob-parent",
+    "version": "6.0.2",
+    "declared_license": "ISC",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/glob-parent/6.0.2",
+    "upstream": "git+https://github.com/gulpjs/glob-parent.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "hashery",
+    "version": "1.5.1",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/hashery/1.5.1",
+    "upstream": "git+https://github.com/jaredwray/hashery.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "hookified",
+    "version": "1.15.1",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/hookified/1.15.1",
+    "upstream": "git+https://github.com/jaredwray/hookified.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "hookified",
+    "version": "2.2.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/hookified/2.2.0",
+    "upstream": "git+https://github.com/jaredwray/hookified.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "ignore",
+    "version": "5.3.2",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/ignore/5.3.2",
+    "upstream": "git+ssh://git@github.com/kaelzhang/node-ignore.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "ignore",
+    "version": "7.0.17",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/ignore/7.0.17",
+    "upstream": "git+https://github.com/kaelzhang/node-ignore.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "imurmurhash",
+    "version": "0.1.4",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/imurmurhash/0.1.4",
+    "upstream": "https://github.com/jensyt/imurmurhash-js"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "is-extglob",
+    "version": "2.1.1",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/is-extglob/2.1.1",
+    "upstream": "git+https://github.com/jonschlinkert/is-extglob.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "is-glob",
+    "version": "4.0.3",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/is-glob/4.0.3",
+    "upstream": "git+https://github.com/micromatch/is-glob.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "isexe",
+    "version": "2.0.0",
+    "declared_license": "ISC",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/isexe/2.0.0",
+    "upstream": "git+https://github.com/isaacs/isexe.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "json-schema-traverse",
+    "version": "0.4.1",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/json-schema-traverse/0.4.1",
+    "upstream": "git+https://github.com/epoberezkin/json-schema-traverse.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "json-stable-stringify-without-jsonify",
+    "version": "1.0.1",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/json-stable-stringify-without-jsonify/1.0.1",
+    "upstream": "git://github.com/samn/json-stable-stringify.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "keyv",
+    "version": "5.6.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/keyv/5.6.0",
+    "upstream": "git+https://github.com/jaredwray/keyv.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "levn",
+    "version": "0.4.1",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/levn/0.4.1",
+    "upstream": "git://github.com/gkz/levn.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "locate-path",
+    "version": "6.0.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/locate-path/6.0.0",
+    "upstream": "git+https://github.com/sindresorhus/locate-path.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "minimatch",
+    "version": "11.0.10",
+    "declared_license": "BlueOak-1.0.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/minimatch/11.0.10",
+    "upstream": "git+ssh://git@github.com/isaacs/minimatch.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "ms",
+    "version": "2.1.3",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/ms/2.1.3",
+    "upstream": "git+https://github.com/vercel/ms.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "natural-compare",
+    "version": "1.4.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/natural-compare/1.4.0",
+    "upstream": "git://github.com/litejs/natural-compare-lite.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "optionator",
+    "version": "0.9.4",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/optionator/0.9.4",
+    "upstream": "git://github.com/gkz/optionator.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "p-limit",
+    "version": "3.1.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/p-limit/3.1.0",
+    "upstream": "git+https://github.com/sindresorhus/p-limit.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "p-locate",
+    "version": "5.0.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/p-locate/5.0.0",
+    "upstream": "git+https://github.com/sindresorhus/p-locate.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "path-exists",
+    "version": "4.0.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/path-exists/4.0.0",
+    "upstream": "git+https://github.com/sindresorhus/path-exists.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "path-key",
+    "version": "3.1.1",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/path-key/3.1.1",
+    "upstream": "git+https://github.com/sindresorhus/path-key.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "picomatch",
+    "version": "4.0.7",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/picomatch/4.0.7",
+    "upstream": "git+https://github.com/micromatch/picomatch.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "prelude-ls",
+    "version": "1.2.1",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/prelude-ls/1.2.1",
+    "upstream": "git://github.com/gkz/prelude-ls.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "punycode",
+    "version": "2.3.1",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/punycode/2.3.1",
+    "upstream": "git+https://github.com/mathiasbynens/punycode.js.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "qified",
+    "version": "0.10.1",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/qified/0.10.1",
+    "upstream": "git+https://github.com/jaredwray/qified.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "semver",
+    "version": "7.8.6",
+    "declared_license": "ISC",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/semver/7.8.6",
+    "upstream": "git+https://github.com/npm/node-semver.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "shebang-command",
+    "version": "2.0.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/shebang-command/2.0.0",
+    "upstream": "git+https://github.com/kevva/shebang-command.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "shebang-regex",
+    "version": "3.0.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/shebang-regex/3.0.0",
+    "upstream": "git+https://github.com/sindresorhus/shebang-regex.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "tinyglobby",
+    "version": "0.2.17",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/tinyglobby/0.2.17",
+    "upstream": "git+https://github.com/SuperchupuDev/tinyglobby.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "ts-api-utils",
+    "version": "2.5.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/ts-api-utils/2.5.0",
+    "upstream": "git+https://github.com/JoshuaKGoldberg/ts-api-utils.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "type-check",
+    "version": "0.4.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/type-check/0.4.0",
+    "upstream": "git://github.com/gkz/type-check.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "typescript",
+    "version": "6.0.3",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/typescript/6.0.3",
+    "upstream": "git+https://github.com/microsoft/TypeScript.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "typescript-eslint",
+    "version": "8.74.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/typescript-eslint/8.74.0",
+    "upstream": "https://github.com/typescript-eslint/typescript-eslint.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "undici-types",
+    "version": "7.24.6",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/undici-types/7.24.6",
+    "upstream": "git+https://github.com/nodejs/undici.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "uri-js",
+    "version": "4.4.1",
+    "declared_license": "BSD-2-Clause",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/uri-js/4.4.1",
+    "upstream": "git+ssh://git@github.com/garycourt/uri-js.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "which",
+    "version": "2.0.2",
+    "declared_license": "ISC",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/which/2.0.2",
+    "upstream": "git://github.com/isaacs/node-which.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "word-wrap",
+    "version": "1.2.5",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/word-wrap/1.2.5",
+    "upstream": "git+https://github.com/jonschlinkert/word-wrap.git"
+  },
+  {
+    "ecosystem": "npm",
+    "name": "yocto-queue",
+    "version": "0.1.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://registry.npmjs.org/yocto-queue/0.1.0",
+    "upstream": "git+https://github.com/sindresorhus/yocto-queue.git"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "aiofiles",
+    "version": "25.1.0",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/aiofiles/25.1.0/json",
+    "upstream": "https://github.com/Tinche/aiofiles"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "aiogram",
+    "version": "3.34.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/aiogram/3.34.0/json",
+    "upstream": "https://github.com/aiogram/aiogram/"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "aiohappyeyeballs",
+    "version": "2.7.1",
+    "declared_license": "PSF-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/aiohappyeyeballs/2.7.1/json",
+    "upstream": "https://github.com/aio-libs/aiohappyeyeballs"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "aiohttp",
+    "version": "3.14.5",
+    "declared_license": "Apache-2.0 AND MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/aiohttp/3.14.5/json",
+    "upstream": "https://github.com/aio-libs/aiohttp"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "aiosignal",
+    "version": "1.4.0",
+    "declared_license": "Apache 2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/aiosignal/1.4.0/json",
+    "upstream": "https://github.com/aio-libs/aiosignal"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "annotated-doc",
+    "version": "0.0.7",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/annotated-doc/0.0.7/json",
+    "upstream": "https://github.com/fastapi/annotated-doc"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "annotated-types",
+    "version": "0.8.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/annotated-types/0.8.0/json",
+    "upstream": "https://github.com/annotated-types/annotated-types"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "anyio",
+    "version": "4.16.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/anyio/4.16.0/json",
+    "upstream": "https://pypi.org/pypi/anyio/4.16.0/json"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "ast-serialize",
+    "version": "0.13.1",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/ast-serialize/0.13.1/json",
+    "upstream": "https://github.com/mypyc/ast_serialize"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "attrs",
+    "version": "26.1.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/attrs/26.1.0/json",
+    "upstream": "https://pypi.org/pypi/attrs/26.1.0/json"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "certifi",
+    "version": "2026.11.20",
+    "declared_license": "MPL-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/certifi/2026.11.20/json",
+    "upstream": "https://github.com/certifi/python-certifi"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "click",
+    "version": "8.5.1",
+    "declared_license": "BSD-3-Clause",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/click/8.5.1/json",
+    "upstream": "https://github.com/pallets/click/"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "colorama",
+    "version": "0.4.6",
+    "declared_license": "BSD-3-Clause",
+    "license_basis": "Reviewed wheel LICENSE text; SHA-256 4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6",
+    "registry_metadata": "https://pypi.org/pypi/colorama/0.4.6/json",
+    "upstream": "https://github.com/tartley/colorama"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "fastapi",
+    "version": "0.165.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/fastapi/0.165.0/json",
+    "upstream": "https://github.com/fastapi/fastapi"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "frozenlist",
+    "version": "1.8.0",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/frozenlist/1.8.0/json",
+    "upstream": "https://github.com/aio-libs/frozenlist"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "h11",
+    "version": "0.16.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/h11/0.16.0/json",
+    "upstream": "https://github.com/python-hyper/h11"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "hatchling",
+    "version": "1.33.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/hatchling/1.33.0/json",
+    "upstream": "https://github.com/pypa/hatch/tree/master/backend"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "httpcore2",
+    "version": "2.17.0",
+    "declared_license": "BSD-3-Clause",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/httpcore2/2.17.0/json",
+    "upstream": "https://github.com/pydantic/httpx2/blob/main/src/httpcore2"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "httpx2",
+    "version": "2.17.0",
+    "declared_license": "BSD-3-Clause",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/httpx2/2.17.0/json",
+    "upstream": "https://github.com/pydantic/httpx2"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "httpx2-jsfetch",
+    "version": "1.0",
+    "declared_license": "BSD-3-Clause",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/httpx2-jsfetch/1.0/json",
+    "upstream": "https://pypi.org/pypi/httpx2-jsfetch/1.0/json"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "idna",
+    "version": "3.20",
+    "declared_license": "BSD-3-Clause",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/idna/3.20/json",
+    "upstream": "https://github.com/kjd/idna"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "iniconfig",
+    "version": "2.3.1",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/iniconfig/2.3.1/json",
+    "upstream": "https://github.com/pytest-dev/iniconfig"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "librt",
+    "version": "0.17.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/librt/0.17.0/json",
+    "upstream": "https://github.com/mypyc/librt"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "magic-filter",
+    "version": "1.0.12",
+    "declared_license": "MIT",
+    "license_basis": "Reviewed wheel LICENSE text; SHA-256 e5929e544f310c2b1f154318db8c5cdf544dd658efa998172acd2e4ba0f6c6a6",
+    "registry_metadata": "https://pypi.org/pypi/magic-filter/1.0.12/json",
+    "upstream": "https://github.com/aiogram/magic-filter"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "multidict",
+    "version": "7.2.1",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/multidict/7.2.1/json",
+    "upstream": "https://github.com/aio-libs/multidict"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "mypy",
+    "version": "2.4.1",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/mypy/2.4.1/json",
+    "upstream": "https://github.com/python/mypy"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "mypy-extensions",
+    "version": "1.2.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/mypy-extensions/1.2.0/json",
+    "upstream": "https://github.com/python/mypy_extensions"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "opentelemetry-api",
+    "version": "1.45.3",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/opentelemetry-api/1.45.3/json",
+    "upstream": "https://github.com/open-telemetry/opentelemetry-python"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "packaging",
+    "version": "26.4",
+    "declared_license": "Apache-2.0 OR BSD-2-Clause",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/packaging/26.4/json",
+    "upstream": "https://github.com/pypa/packaging"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "pathspec",
+    "version": "1.1.1",
+    "declared_license": "MPL-2.0",
+    "license_basis": "Reviewed wheel LICENSE text; SHA-256 a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189",
+    "registry_metadata": "https://pypi.org/pypi/pathspec/1.1.1/json",
+    "upstream": "https://pypi.org/pypi/pathspec/1.1.1/json"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "pluggy",
+    "version": "1.7.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/pluggy/1.7.0/json",
+    "upstream": "https://github.com/pytest-dev/pluggy"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "propcache",
+    "version": "0.5.4",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/propcache/0.5.4/json",
+    "upstream": "https://github.com/aio-libs/propcache"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "pydantic",
+    "version": "2.14.4",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/pydantic/2.14.4/json",
+    "upstream": "https://github.com/pydantic/pydantic"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "pydantic-core",
+    "version": "2.50.5",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/pydantic-core/2.50.5/json",
+    "upstream": "https://github.com/pydantic/pydantic/tree/main/pydantic-core"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "pygments",
+    "version": "2.21.0",
+    "declared_license": "BSD-2-Clause",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/pygments/2.21.0/json",
+    "upstream": "https://github.com/pygments/pygments"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "pytest",
+    "version": "9.2.0",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/pytest/9.2.0/json",
+    "upstream": "https://github.com/pytest-dev/pytest"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "ruff",
+    "version": "0.17.6",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/ruff/0.17.6/json",
+    "upstream": "https://github.com/astral-sh/ruff"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "starlette",
+    "version": "1.10.0",
+    "declared_license": "BSD-3-Clause",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/starlette/1.10.0/json",
+    "upstream": "https://github.com/Kludex/starlette"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "tomlkit",
+    "version": "0.15.3",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/tomlkit/0.15.3/json",
+    "upstream": "https://github.com/python-poetry/tomlkit"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "trove-classifiers",
+    "version": "2026.9.21.13",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Reviewed wheel LICENSE text; SHA-256 8b1ff4f9c191b1040b71c37f1e445ab99732911e3cd91de52838453a854d7a17",
+    "registry_metadata": "https://pypi.org/pypi/trove-classifiers/2026.9.21.13/json",
+    "upstream": "https://github.com/pypa/trove-classifiers"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "truststore",
+    "version": "0.10.5",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/truststore/0.10.5/json",
+    "upstream": "https://github.com/sethmlarson/truststore"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "typing-extensions",
+    "version": "4.16.0",
+    "declared_license": "PSF-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/typing-extensions/4.16.0/json",
+    "upstream": "https://github.com/python/typing_extensions"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "typing-inspection",
+    "version": "0.4.5",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/typing-inspection/0.4.5/json",
+    "upstream": "https://github.com/pydantic/typing-inspection"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "uvicorn",
+    "version": "0.55.0",
+    "declared_license": "BSD-3-Clause",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/uvicorn/0.55.0/json",
+    "upstream": "https://github.com/Kludex/uvicorn"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "yarl",
+    "version": "1.25.1",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/yarl/1.25.1/json",
+    "upstream": "https://github.com/aio-libs/yarl"
+  }
+]
