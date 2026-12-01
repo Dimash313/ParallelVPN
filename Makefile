@@ -1,4 +1,4 @@
-.PHONY: bootstrap lint typecheck test build check api smoke
+.PHONY: bootstrap lint typecheck test test-postgres build check api smoke
 
 bootstrap:
 	uv sync --locked --all-packages
@@ -16,6 +16,9 @@ typecheck:
 test:
 	uv run --no-sync pytest
 	npm test
+
+test-postgres:
+	uv run --no-sync pytest tests/backend
 
 build:
 	uv build --all-packages --no-build-isolation

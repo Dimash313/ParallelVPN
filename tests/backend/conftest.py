@@ -1,12 +1,14 @@
 """Spin up a private PostgreSQL cluster and discard it after the integration suite."""
 
 import os
-import shlex
 import shutil
+import signal
 import subprocess
-import tempfile
+import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import mkdtemp
 from uuid import uuid4
 
 import psycopg
@@ -15,25 +17,51 @@ from sqlalchemy import URL, create_engine
 from sqlalchemy.engine import Engine
 
 
-@pytest.fixture(scope="session")
-def postgres_socket() -> Iterator[Path]:
-    # Discard inherited libpq settings, including PGSERVICE, PGHOSTADDR and PGOPTIONS.
-    with (
-        pytest.MonkeyPatch.context() as env,
-        tempfile.TemporaryDirectory(prefix="pvpg-", dir="/tmp") as directory,
-    ):
-        for key in tuple(os.environ):
-            if key.startswith("PG"):
-                env.delenv(key)
-        pg_bin = os.environ.get("PARALLEL_PG_BIN")
-        initdb = shutil.which("initdb", path=pg_bin)
-        pg_ctl = shutil.which("pg_ctl", path=pg_bin)
-        if not initdb or not pg_ctl:
-            pytest.fail("Install PostgreSQL and add its bin directory to PATH or PARALLEL_PG_BIN")
+def _binary(name: str) -> str:
+    path = shutil.which(name, path=os.environ.get("PARALLEL_PG_BIN"))
+    if path is None:
+        pytest.fail(f"Install PostgreSQL and put {name} on PATH or in PARALLEL_PG_BIN")
+    return path
 
-        root = Path(directory)
-        data = root / "data"
-        log = root / "postgres.log"
+
+def _wait_for_postgres(process: subprocess.Popen[bytes], root: Path) -> None:
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError("PostgreSQL exited before it was ready")
+        try:
+            with psycopg.connect(
+                host=str(root), dbname="postgres", user="synthetic", port=5432, connect_timeout=2
+            ):
+                return
+        except psycopg.OperationalError:
+            time.sleep(0.05)
+    raise TimeoutError("PostgreSQL did not become ready")
+
+
+def _stop_cluster(process: subprocess.Popen[bytes], root: Path) -> None:
+    error = f"PostgreSQL stop not confirmed; retained test cluster at {root}"
+    try:
+        if process.poll() is None:
+            # SIGINT requests PostgreSQL fast shutdown and disconnects any remaining clients.
+            process.send_signal(signal.SIGINT)
+        process.wait(timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        raise RuntimeError(error) from None
+    if (root / "data" / "postmaster.pid").exists() or (root / ".s.PGSQL.5432").exists():
+        raise RuntimeError(error)
+
+
+@contextmanager
+def disposable_cluster(initdb: str, postgres: str) -> Iterator[Path]:
+    # Do not use TemporaryDirectory: its finalizer could remove a running cluster.
+    root = Path(mkdtemp(prefix="pvpg-", dir="/tmp"))
+    data = root / "data"
+    log = root / "postgres.log"
+    cluster_id = uuid4().hex
+    process: subprocess.Popen[bytes] | None = None
+    launching = False
+    try:
         subprocess.run(
             [
                 initdb,
@@ -50,36 +78,59 @@ def postgres_socket() -> Iterator[Path]:
             text=True,
             timeout=30,
         )
-        options = shlex.join(
-            [
-                "-p",
-                "5432",
-                "-c",
-                "listen_addresses=",
-                "-c",
-                f"unix_socket_directories={root}",
-                "-c",
-                "unix_socket_permissions=0700",
-            ]
-        )
-        try:
-            start = subprocess.run(
-                [pg_ctl, "start", "-D", str(data), "-l", str(log), "-o", options, "-w", "-t", "15"],
-                capture_output=True,
-                text=True,
-                timeout=20,
-            )
-            if start.returncode:
-                server_log = log.read_text() if log.exists() else "No PostgreSQL log created"
-                pytest.fail(f"PostgreSQL startup failed: {start.stderr}\n{server_log}")
-            yield root
-        finally:
-            if (data / "postmaster.pid").exists():
-                subprocess.run(
-                    [pg_ctl, "stop", "-D", str(data), "-m", "immediate", "-w", "-t", "15"],
-                    check=True,
-                    timeout=20,
+        (root / "disposable-cluster").write_text(cluster_id, encoding="ascii")
+        with log.open("wb") as output:
+            # Hold the actual postmaster handle across startup, readiness and cleanup.
+            launching = True
+            try:
+                process = subprocess.Popen(
+                    [
+                        postgres,
+                        "-D",
+                        str(data),
+                        "-p",
+                        "5432",
+                        "-c",
+                        "listen_addresses=",
+                        "-c",
+                        f"unix_socket_directories={root}",
+                        "-c",
+                        "unix_socket_permissions=0700",
+                        "-c",
+                        f"cluster_name={cluster_id}",
+                    ],
+                    stdout=output,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
                 )
+            except OSError:
+                # Popen reported that it could not execute the server.
+                launching = False
+                raise
+        try:
+            _wait_for_postgres(process, root)
+        except (RuntimeError, TimeoutError, OSError, subprocess.TimeoutExpired) as exc:
+            raise RuntimeError(
+                f"PostgreSQL startup failed: {exc}\n{log.read_text(errors='replace')}"
+            ) from exc
+        yield root
+    finally:
+        if process is not None:
+            _stop_cluster(process, root)
+        elif launching:
+            raise RuntimeError(f"PostgreSQL launch interrupted; retained test cluster at {root}")
+        shutil.rmtree(root)
+
+
+@pytest.fixture(scope="session")
+def postgres_socket() -> Iterator[Path]:
+    # Discard inherited libpq settings, including PGSERVICE, PGHOSTADDR and PGOPTIONS.
+    with pytest.MonkeyPatch.context() as env:
+        for key in tuple(os.environ):
+            if key.startswith("PG"):
+                env.delenv(key)
+        with disposable_cluster(_binary("initdb"), _binary("postgres")) as root:
+            yield root
 
 
 @pytest.fixture

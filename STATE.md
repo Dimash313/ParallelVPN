@@ -1,7 +1,7 @@
 # Project state
 
 Date: 2026-12-01
-Cycle: PARALLEL-VISUAL-002 (Issue #4)
+Cycle: PARALLEL-VISUAL-002-SYNC (Issue #4)
 Phase: G01 and G03 integrated on main. G02 draft revision and acceptance evidence in progress.
 
 ## Verified repository evidence
@@ -11,6 +11,7 @@ Phase: G01 and G03 integrated on main. G02 draft revision and acceptance evidenc
 - The visual branch also incorporates [PR #9](https://github.com/Dimash313/ParallelVPN/pull/9) from main commit `5344ba446bad2428c480a1059aad2f1e8947ef0e`. The draft Core contracts and synthetic PostgreSQL checks are inherited from main. Approval of the contracts remains a separate gate.
 - Main commit `6d5016b642586aa4d2392939b51bab2141881a7f` includes [PR #12](https://github.com/Dimash313/ParallelVPN/pull/12), the offline edit-first bot delivery work. This integration evidence is separate from G02.
 - Synchronized with main `2fe817af23308e59d723c9df275f2b57c4cd866e`, the merge of [PR #16](https://github.com/Dimash313/ParallelVPN/pull/16). Its draft P-PAY contract and synthetic billing adapter registry are inherited from main.
+- The integration base `35dc3a931f92c3f2be0e420930c9cc9c63f76043` includes [PR #19](https://github.com/Dimash313/ParallelVPN/pull/19). The P-ID v0.2 candidate, disposable PostgreSQL safeguards and related tests match main.
 - [Ruleset #28473082](https://github.com/Dimash313/ParallelVPN/rules/28473082) was checked via GitHub API during synchronization. Active on the default branch. No bypass actors, deletion and force-push restrictions, linear history, squash-only PRs, and conversation resolution. GitHub Actions contexts **Engineering checks** and **Secret scan** are required. Strict up-to-date enforcement is false, and the required approving review count is zero. Exact-head re-review and founder authorization remain process gates.
 - The G01 and G03 technical verdicts record their same-account review limitation. GitHub merge events establish integration. Independent reviewer identity and separately recorded acceptance remain governance evidence to confirm.
 
@@ -56,14 +57,21 @@ the revised candidate. Source ZIP integrity and all six tracked logo files
 were checked again against the original task attachment. The recorded
 publication permission and independent access limitations are in [branding](packages/branding/README.md).
 
+The [Issue #21 audit](https://github.com/Dimash313/ParallelVPN/issues/21#issuecomment-7322795320)
+recorded a scoped technical PASS at `6755076f5154af1e43c5c6ff3798fb60b6a55c05`.
+Under the [integration assignment](https://github.com/Dimash313/ParallelVPN/issues/4#issuecomment-7322932843),
+the merge preserves the preview, visual packages and Visual workflow byte-for-byte
+at that revision. The synchronized head requires a narrow independent
+integration review and its own Engineering, Secret scan and Visual CI evidence.
+
 Representative Android Chrome and Telegram WebView measurements, approval of
 performance budgets, complete manual accessibility validation, independent
 exact-head review and founder visual approval remain open for G02.
 
 ## Next actions
 
-1. Re-review the synchronized visual candidate at its submitted head against
-   PARALLEL-VISUAL-002 and the remaining G02 gates.
+1. Review PARALLEL-VISUAL-002-SYNC at the submitted head against the audited
+   visual revision and the main integration base.
 2. Recheck the live main ruleset before any founder-authorized merge and
    verify the current required-check results.
 3. P-ID, P-LIFE, P-PAY, P-DATA, provider, production, commerce and operational
