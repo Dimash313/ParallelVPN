@@ -77,7 +77,7 @@ const copy = {
     nav: 'القائمة الرئيسية', home: 'نظرة عامة', devices: 'الأجهزة', bonuses: 'المكافآت', help: 'المساعدة', profile: 'الملف الشخصي',
     homeDescription: 'أدِر اشتراكك واستخدام البيانات وأجهزتك في مكان واحد.',
     devicesDescription: 'أدِر الأجهزة المسجلة في مساحتك التجريبية.',
-    bonusesDescription: 'جرّب رموز الدعوة والرموز الترويجية في مساحتك التجريبية.',
+    bonusesDescription: 'شارك رابط دعوتك أو جرّب رمزًا ترويجيًا في مساحتك التجريبية.',
     helpDescription: 'اعثر على إجابات حول الاشتراك وتسجيل الأجهزة.',
     profileDescription: 'أدِر عرض حسابك واللغة والمظهر.',
     subscription: 'اشتراك تجريبي', plan: 'Parallel Plus', validUntil: 'صالح حتى', addDevice: 'إضافة جهاز',

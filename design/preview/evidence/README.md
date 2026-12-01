@@ -64,8 +64,8 @@ four ambient families with fallback forced on both revisions. CDP
 main-thread work and display frame intervals use separate 2.5-second
 windows at 4× slowdown. Renderer CPU uses a 1.5-second window at 1×.
 The benchmark counts HTTP payloads including worker module requests.
-Display intervals measure browser cadence and the fallback paints at
-up to 12 Hz. This is desktop emulation.
+Display intervals measure browser cadence. The fallback paints at up to
+12 Hz, or 10 Hz for Particles. This is desktop emulation.
 
 ## Proposed device acceptance budgets
 

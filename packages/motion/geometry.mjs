@@ -140,7 +140,7 @@ function mesh(width, height, compact, fallback) {
 }
 
 function particles(width, height, compact, fallback) {
-  const count = fallback ? 108 : compact ? 142 : 242;
+  const count = fallback ? 84 : compact ? 142 : 242;
   const groups = [[], [], [], [], [], []];
   for (let index = 0; index < count; index++) {
     const t = index / count;
@@ -189,7 +189,7 @@ export function createGeometry(family, width, height, { fallback = false } = {})
 export function createRenderer(canvas, { family, mirror, theme, fallback = false }) {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D is unavailable');
-  const frameMs = 1000 / (fallback ? 12 : 30);
+  const frameMs = 1000 / (fallback ? (family === 'particles' ? 10 : 12) : 30);
   const maxPixels = fallback ? 96_000 : 320_000;
   const maxPixelRatio = fallback ? .7 : 1.15;
   const requestFrame = globalThis.requestAnimationFrame
