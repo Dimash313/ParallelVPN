@@ -67,6 +67,29 @@ The benchmark counts HTTP payloads including worker module requests.
 Display intervals measure browser cadence. The fallback paints at up to
 12 Hz, or 10 Hz for Particles. This is desktop emulation.
 
+## Observed results
+
+The browser report records 120 layout combinations, including 24 for the
+invitation link, and 30 axe scans with zero automatic violations. The
+fallback artwork sample at `7f4cd462a7c380574afb41aedebf78b78fb15c12`
+covered 192 backgrounds with a minimum sampled text contrast of 5.57:1.
+Axe still lists contrast for manual review. Visual CI repeats these checks
+and captures on the submitted revision, including the final fallback pacing.
+
+In the local same-run benchmark of the final pacing, idle main-thread work
+with fallback forced was:
+
+| Scene | Before (ms / 2.5 s) | After (ms / 2.5 s) |
+| --- | ---: | ---: |
+| Flow | 167 | 62 |
+| Core | 129 | 74 |
+| Particles | 165 | 60 |
+| Mesh | 133 | 66 |
+
+Display p95 was 16.7–16.8 ms. The Particles sample recorded one long task
+and 0.7% of display intervals over 32 ms. The short desktop samples
+measure this host and leave the physical-device budgets open.
+
 ## Proposed device acceptance budgets
 
 These budgets still require agreement on representative low-end Android

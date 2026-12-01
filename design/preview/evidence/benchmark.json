@@ -1,6 +1,6 @@
 {
-  "previousHead": "3240d34d746c1496e7a79b735bbe55eaffd3a149",
-  "candidateHead": "a38712959bcc2924421bab8e3f6464e85d8ea2c4",
+  "previousHead": "b0b38c2fb4bb31cb188f38ab1d09985c12ae3da4",
+  "candidateHead": "5c3d78e7d9f832107385e5eba63982498f1e0400",
   "browser": "151.0.7922.34",
   "node": "v24.22.3",
   "environment": {
@@ -21,24 +21,24 @@
       "before": {
         "panel": "home",
         "motion": "on",
-        "decodedBytes": 72017,
-        "frames": 150,
-        "frameP95Ms": 16.7,
-        "over32msPct": 0,
-        "longTasks": 0,
-        "idleTaskMs": 6,
-        "rendererCpuMs": 30,
-        "jsHeapMiB": 2.02
-      },
-      "after": {
-        "panel": "home",
-        "motion": "on",
         "decodedBytes": 93648,
         "frames": 151,
         "frameP95Ms": 16.7,
         "over32msPct": 0,
         "longTasks": 0,
-        "idleTaskMs": 8,
+        "idleTaskMs": 7,
+        "rendererCpuMs": 40,
+        "jsHeapMiB": 2.16
+      },
+      "after": {
+        "panel": "home",
+        "motion": "on",
+        "decodedBytes": 96604,
+        "frames": 150,
+        "frameP95Ms": 16.8,
+        "over32msPct": 0.7,
+        "longTasks": 0,
+        "idleTaskMs": 10,
         "rendererCpuMs": 60,
         "jsHeapMiB": 2.16
       }
@@ -47,209 +47,133 @@
       "before": {
         "panel": "home",
         "motion": "off",
-        "decodedBytes": 72017,
-        "frames": 150,
+        "decodedBytes": 93648,
+        "frames": 151,
         "frameP95Ms": 16.8,
         "over32msPct": 0,
         "longTasks": 0,
-        "idleTaskMs": 5,
+        "idleTaskMs": 3,
         "rendererCpuMs": 0,
-        "jsHeapMiB": 2.13
+        "jsHeapMiB": 2.16
       },
       "after": {
         "panel": "home",
         "motion": "off",
-        "decodedBytes": 93648,
+        "decodedBytes": 96604,
         "frames": 151,
         "frameP95Ms": 16.8,
-        "over32msPct": 0,
-        "longTasks": 0,
-        "idleTaskMs": 6,
-        "rendererCpuMs": 0,
-        "jsHeapMiB": 2.16
-      }
-    },
-    {
-      "before": {
-        "panel": "devices",
-        "motion": "on",
-        "decodedBytes": 72017,
-        "frames": 150,
-        "frameP95Ms": 16.7,
-        "over32msPct": 0,
-        "longTasks": 0,
-        "idleTaskMs": 6,
-        "rendererCpuMs": 70,
-        "jsHeapMiB": 1.94
-      },
-      "after": {
-        "panel": "devices",
-        "motion": "on",
-        "decodedBytes": 93648,
-        "frames": 151,
-        "frameP95Ms": 16.7,
-        "over32msPct": 0,
-        "longTasks": 0,
-        "idleTaskMs": 8,
-        "rendererCpuMs": 30,
-        "jsHeapMiB": 2.15
-      }
-    },
-    {
-      "before": {
-        "panel": "devices",
-        "motion": "off",
-        "decodedBytes": 72017,
-        "frames": 151,
-        "frameP95Ms": 16.7,
-        "over32msPct": 0,
-        "longTasks": 0,
-        "idleTaskMs": 16,
-        "rendererCpuMs": 0,
-        "jsHeapMiB": 1.96
-      },
-      "after": {
-        "panel": "devices",
-        "motion": "off",
-        "decodedBytes": 93648,
-        "frames": 151,
-        "frameP95Ms": 16.7,
         "over32msPct": 0,
         "longTasks": 0,
         "idleTaskMs": 5,
         "rendererCpuMs": 0,
-        "jsHeapMiB": 2.15
-      }
-    },
-    {
-      "before": {
-        "panel": "bonuses",
-        "motion": "on",
-        "decodedBytes": 72017,
-        "frames": 150,
-        "frameP95Ms": 16.8,
-        "over32msPct": 0,
-        "longTasks": 0,
-        "idleTaskMs": 11,
-        "rendererCpuMs": 20,
-        "jsHeapMiB": 2.39
-      },
-      "after": {
-        "panel": "bonuses",
-        "motion": "on",
-        "decodedBytes": 93648,
-        "frames": 151,
-        "frameP95Ms": 16.8,
-        "over32msPct": 0,
-        "longTasks": 0,
-        "idleTaskMs": 10,
-        "rendererCpuMs": 30,
-        "jsHeapMiB": 2.17
-      }
-    },
-    {
-      "before": {
-        "panel": "bonuses",
-        "motion": "off",
-        "decodedBytes": 72017,
-        "frames": 151,
-        "frameP95Ms": 16.7,
-        "over32msPct": 0,
-        "longTasks": 0,
-        "idleTaskMs": 4,
-        "rendererCpuMs": 0,
-        "jsHeapMiB": 2.39
-      },
-      "after": {
-        "panel": "bonuses",
-        "motion": "off",
-        "decodedBytes": 93648,
-        "frames": 151,
-        "frameP95Ms": 16.8,
-        "over32msPct": 0,
-        "longTasks": 0,
-        "idleTaskMs": 8,
-        "rendererCpuMs": 0,
-        "jsHeapMiB": 2.17
-      }
-    },
-    {
-      "before": {
-        "panel": "help",
-        "motion": "on",
-        "decodedBytes": 72017,
-        "frames": 150,
-        "frameP95Ms": 16.8,
-        "over32msPct": 0,
-        "longTasks": 0,
-        "idleTaskMs": 14,
-        "rendererCpuMs": 30,
-        "jsHeapMiB": 2.32
-      },
-      "after": {
-        "panel": "help",
-        "motion": "on",
-        "decodedBytes": 93648,
-        "frames": 151,
-        "frameP95Ms": 16.8,
-        "over32msPct": 0,
-        "longTasks": 0,
-        "idleTaskMs": 14,
-        "rendererCpuMs": 30,
-        "jsHeapMiB": 2.15
-      }
-    },
-    {
-      "before": {
-        "panel": "help",
-        "motion": "off",
-        "decodedBytes": 72017,
-        "frames": 150,
-        "frameP95Ms": 16.7,
-        "over32msPct": 0,
-        "longTasks": 0,
-        "idleTaskMs": 6,
-        "rendererCpuMs": 0,
-        "jsHeapMiB": 2.09
-      },
-      "after": {
-        "panel": "help",
-        "motion": "off",
-        "decodedBytes": 93648,
-        "frames": 151,
-        "frameP95Ms": 16.7,
-        "over32msPct": 0,
-        "longTasks": 0,
-        "idleTaskMs": 12,
-        "rendererCpuMs": 0,
-        "jsHeapMiB": 2.15
+        "jsHeapMiB": 2.16
       }
     }
   ],
   "fallback": [
     {
-      "panel": "home",
-      "motion": "on",
-      "decodedBytes": 80972,
-      "frames": 150,
-      "frameP95Ms": 16.8,
-      "over32msPct": 0,
-      "longTasks": 0,
-      "idleTaskMs": 199,
-      "rendererCpuMs": 40,
-      "jsHeapMiB": 2.55
+      "before": {
+        "panel": "home",
+        "motion": "on",
+        "decodedBytes": 80972,
+        "frames": 147,
+        "frameP95Ms": 16.8,
+        "over32msPct": 0.7,
+        "longTasks": 0,
+        "idleTaskMs": 167,
+        "rendererCpuMs": 70,
+        "jsHeapMiB": 2.3
+      },
+      "after": {
+        "panel": "home",
+        "motion": "on",
+        "decodedBytes": 83477,
+        "frames": 151,
+        "frameP95Ms": 16.8,
+        "over32msPct": 0,
+        "longTasks": 0,
+        "idleTaskMs": 62,
+        "rendererCpuMs": 40,
+        "jsHeapMiB": 2.19
+      }
     },
     {
-      "panel": "bonuses",
-      "motion": "on",
-      "decodedBytes": 80972,
-      "frames": 150,
-      "frameP95Ms": 16.7,
-      "over32msPct": 0,
-      "longTasks": 0,
-      "idleTaskMs": 170,
-      "rendererCpuMs": 50,
-      "jsHeapMiB": 2.03
+      "before": {
+        "panel": "devices",
+        "motion": "on",
+        "decodedBytes": 80972,
+        "frames": 150,
+        "frameP95Ms": 16.8,
+        "over32msPct": 0,
+        "longTasks": 0,
+        "idleTaskMs": 129,
+        "rendererCpuMs": 100,
+        "jsHeapMiB": 2.4
+      },
+      "after": {
+        "panel": "devices",
+        "motion": "on",
+        "decodedBytes": 83477,
+        "frames": 151,
+        "frameP95Ms": 16.7,
+        "over32msPct": 0,
+        "longTasks": 0,
+        "idleTaskMs": 74,
+        "rendererCpuMs": 20,
+        "jsHeapMiB": 2.42
+      }
+    },
+    {
+      "before": {
+        "panel": "bonuses",
+        "motion": "on",
+        "decodedBytes": 80972,
+        "frames": 150,
+        "frameP95Ms": 16.8,
+        "over32msPct": 0,
+        "longTasks": 0,
+        "idleTaskMs": 165,
+        "rendererCpuMs": 50,
+        "jsHeapMiB": 2.04
+      },
+      "after": {
+        "panel": "bonuses",
+        "motion": "on",
+        "decodedBytes": 83477,
+        "frames": 149,
+        "frameP95Ms": 16.8,
+        "over32msPct": 0.7,
+        "longTasks": 1,
+        "idleTaskMs": 60,
+        "rendererCpuMs": 30,
+        "jsHeapMiB": 2.12
+      }
+    },
+    {
+      "before": {
+        "panel": "help",
+        "motion": "on",
+        "decodedBytes": 80972,
+        "frames": 150,
+        "frameP95Ms": 16.7,
+        "over32msPct": 0,
+        "longTasks": 0,
+        "idleTaskMs": 133,
+        "rendererCpuMs": 60,
+        "jsHeapMiB": 2.38
+      },
+      "after": {
+        "panel": "help",
+        "motion": "on",
+        "decodedBytes": 83477,
+        "frames": 150,
+        "frameP95Ms": 16.8,
+        "over32msPct": 0,
+        "longTasks": 0,
+        "idleTaskMs": 66,
+        "rendererCpuMs": 30,
+        "jsHeapMiB": 2.42
+      }
     }
   ]
 }
