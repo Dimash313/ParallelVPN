@@ -208,6 +208,14 @@ cython_debug/
 # Temporary file for partial code execution
 tempCodeRunnerFile.py
 
+# JavaScript workspace outputs and local credentials
+node_modules/
+*.tsbuildinfo
+.env.*
+!.env.example
+*.pem
+*.key
+
 # Ruff stuff:
 .ruff_cache/
 
