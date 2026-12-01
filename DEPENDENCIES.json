@@ -928,6 +928,15 @@
   },
   {
     "ecosystem": "pypi",
+    "name": "alembic",
+    "version": "1.20.1",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/alembic/1.20.1/json",
+    "upstream": "https://github.com/sqlalchemy/alembic/"
+  },
+  {
+    "ecosystem": "pypi",
     "name": "annotated-doc",
     "version": "0.0.7",
     "declared_license": "MIT",
@@ -1099,6 +1108,24 @@
   },
   {
     "ecosystem": "pypi",
+    "name": "mako",
+    "version": "1.4.3",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/mako/1.4.3/json",
+    "upstream": "https://www.makotemplates.org/"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "markupsafe",
+    "version": "3.0.4",
+    "declared_license": "BSD-3-Clause",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/markupsafe/3.0.4/json",
+    "upstream": "https://github.com/pallets/markupsafe/"
+  },
+  {
+    "ecosystem": "pypi",
     "name": "multidict",
     "version": "7.2.1",
     "declared_license": "Apache-2.0",
@@ -1171,6 +1198,15 @@
   },
   {
     "ecosystem": "pypi",
+    "name": "psycopg",
+    "version": "3.3.9",
+    "declared_license": "LGPL-3.0-only",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/psycopg/3.3.9/json",
+    "upstream": "https://psycopg.org/"
+  },
+  {
+    "ecosystem": "pypi",
     "name": "pydantic",
     "version": "2.14.4",
     "declared_license": "MIT",
@@ -1213,6 +1249,15 @@
     "license_basis": "Published registry metadata",
     "registry_metadata": "https://pypi.org/pypi/ruff/0.17.6/json",
     "upstream": "https://github.com/astral-sh/ruff"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "sqlalchemy",
+    "version": "2.1.9",
+    "declared_license": "MIT",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/sqlalchemy/2.1.9/json",
+    "upstream": "https://www.sqlalchemy.org"
   },
   {
     "ecosystem": "pypi",
@@ -1267,6 +1312,15 @@
     "license_basis": "Published registry metadata",
     "registry_metadata": "https://pypi.org/pypi/typing-inspection/0.4.5/json",
     "upstream": "https://github.com/pydantic/typing-inspection"
+  },
+  {
+    "ecosystem": "pypi",
+    "name": "tzdata",
+    "version": "2026.6",
+    "declared_license": "Apache-2.0",
+    "license_basis": "Published registry metadata",
+    "registry_metadata": "https://pypi.org/pypi/tzdata/2026.6/json",
+    "upstream": "https://github.com/python/tzdata"
   },
   {
     "ecosystem": "pypi",
