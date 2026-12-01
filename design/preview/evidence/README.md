@@ -21,7 +21,9 @@ reports identify the implementation revision used to capture them.
 | Static Flow | [Light AR RTL, user motion off after reload](rtl-motion-off-ar.png) | — |
 
 The first four WebMs record a full live loop from the prototype. Pulse
-records the glow triggered by entering `DEMO50`. All clips are silent.
+records the glow triggered by entering `DEMO50`. The clips were recorded
+from the worker renderer at `10c2beba57ba9c319a80d95a8f07b65d15b50071`
+and contain only video. Visual CI regenerates them from the submitted HEAD.
 
 ## Audit disposition
 
@@ -57,6 +59,36 @@ worker module requests. The benchmark measures renderer process CPU, including
 worker work, in a separate 1.5-second sample with CPU slowdown disabled.
 Chromium, runner OS, fonts, CPU and cache conditions can affect results. CDP
 throttling and desktop worker scheduling provide an emulation sample.
+
+## Observed visual checks
+
+Pinned Chromium 151 passed 120 layout combinations and 30 axe scans, with
+zero automatic violations. Sampling six phases in both themes across four
+probes produced 192 artwork backgrounds and a lowest text ratio of 5.43:1.
+The geometry-contrast test samples the Canvas 2D fallback deterministically.
+Axe still marks artwork contrast for manual review. The browser suite also
+exercised the worker, forced fallback, simulated worker startup failure,
+static/reduced modes and the visibility, offscreen and battery pause paths.
+
+## Observed Chromium comparison
+
+Motion-on samples from the original draft and the worker implementation.
+Both used the same browser, host and viewport.
+
+| Scene | Display p95, ms | Main thread at 4× slowdown, ms / 2.5 s | Renderer CPU at 1×, ms / 1.5 s |
+| --- | ---: | ---: | ---: |
+| Flow | 16.7 → 16.7 | 6 → 8 | 30 → 60 |
+| Core | 16.7 → 16.7 | 6 → 8 | 70 → 30 |
+| Particles | 16.8 → 16.8 | 11 → 10 | 20 → 30 |
+| Mesh | 16.8 → 16.8 | 14 → 14 | 30 → 30 |
+
+No long tasks or display intervals over 32 ms were recorded in these
+motion-on samples. The initial decoded route grew from 70.3 to 91.5 KiB
+including the worker resources. In the forced Canvas 2D fallback, Flow
+and Particles used 199 and 170 ms on the main thread per 2.5 s. Both
+fallback samples exceeded the equivalent proposed main-thread rate.
+The physical-device gate remains open.
+
 
 ## Proposed device acceptance budgets
 

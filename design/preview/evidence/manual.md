@@ -2,8 +2,8 @@
 
 Use the exact submitted head. Record tester, SHA, date, device, OS,
 browser/WebView version, refresh rate, locale, appearance and motion settings.
-Attach observations or captures for each test. Owners for these checks are
-Design + Frontend; independent review and founder visual approval follow.
+Attach observations or captures for each test. Design + Frontend own these
+checks. Independent review and founder visual approval follow.
 
 ## Accessibility and localization
 

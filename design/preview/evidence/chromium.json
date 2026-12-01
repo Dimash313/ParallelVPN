@@ -1,5 +1,7 @@
 {
-  "browser": "156.0.8078.79",
+  "commit": "a38712959bcc2924421bab8e3f6464e85d8ea2c4",
+  "browser": "151.0.7922.34",
+  "node": "v24.22.3",
   "layouts": 120,
   "darkContrast": {
     "text": 6.1,
@@ -9,6 +11,28 @@
     "text": 6.1,
     "controls": 3.57
   },
+  "artworkContrast": {
+    "backgrounds": 192,
+    "weakest": {
+      "ratio": 5.43,
+      "label": "Preview how a referral code would look in your workspace.",
+      "x": 281,
+      "y": 79,
+      "rgb": [
+        52,
+        53,
+        55
+      ],
+      "panel": "bonuses",
+      "theme": "dark",
+      "probe": {
+        "width": 390,
+        "height": 844,
+        "locale": "en-GB"
+      },
+      "frame": 3
+    }
+  },
   "accessibility": {
     "scans": 30,
     "violations": 0,
@@ -16,16 +40,5 @@
       "color-contrast"
     ]
   },
-  "functionality": "PASS: routing and browser Back, keyboard tabs and skip link, dialog focus and device lifecycle, promo and clipboard, FAQ, persisted settings, RTL, Auto with system and mocked Telegram, reduced motion and simulated visibility and battery changes",
-  "performance": {
-    "domContentLoadedMs": 787,
-    "transferBytes": 76469,
-    "decodedBytes": 72869,
-    "frames": 293,
-    "frameP95Ms": 16.8,
-    "frameOver32msPct": 1.4,
-    "longTasks": 0,
-    "idleTaskDurationMs": 128,
-    "usedJsHeapMiB": 2.07
-  }
+  "functionality": "PASS: routes and Back, keyboard and skip link, dialog focus and device lifecycle, promo/Pulse and clipboard, FAQ, saved settings, RTL, Auto, worker and fallback frames and reduced motion; simulated visibility/battery and offscreen pause"
 }

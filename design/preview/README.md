@@ -71,8 +71,8 @@ npm run capture:motion
 
 The isolated lock pins Playwright 1.62.1 and its bundled Chromium headless shell
 151.0.7922.34 (revision 1234), axe-core 4.11.1 and pngjs 7.0.0.
-The lock records integrity and declared licenses: Apache-2.0 for Playwright,
-MPL-2.0 for axe-core, and MIT for pngjs and the optional macOS fsevents.
+The lock records integrity and declares Apache-2.0 for Playwright, MPL-2.0
+for axe-core, and MIT for pngjs and the optional macOS fsevents.
 These tools support development and tests. The app serves none of them.
 Playwright installs its pinned FFmpeg build for WebM capture. On Linux, use
 `playwright install --with-deps --only-shell chromium` if system libraries are
