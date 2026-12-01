@@ -3,7 +3,8 @@
 ## Purpose and boundaries
 ParallelVPN is a Telegram-first commercial VPN subscription product for lawful privacy and connectivity. Use maintained network components through an adapter rather than implement cryptography or a native VPN client in the first release. Competitor recordings inform user-visible workflows only; no copying assets, code or unverified claims about competitors' internals.
 
-## Product surfaces
+## Product surfaces (proposed launch requirements)
+P01–P07 are proposed requirements, not implemented or independently approved capabilities. Their acceptance and open decisions are tracked in STATE.md.
 | ID | Surface | Required capabilities |
 |---|---|---|
 | P01 | Telegram bot | Onboarding, account status, trial eligibility, plan and renewal navigation, connect page, support, language, payment confirmations, notification preferences, referrals. Edit the navigation message where feasible; fallback to a new message when editing fails. |
@@ -29,7 +30,7 @@ ParallelVPN is a Telegram-first commercial VPN subscription product for lawful p
 Russian, English, Arabic; RTL layout for Arabic. Dark / Light / Auto. Dark monochrome bot artwork, two diagonal parallel bars, no music or imagery of living beings; no copied competitor visuals.
 
 ## Launch scope
-Core surfaces P01–P07, usable subscription lifecycle, tested device/traffic accounting, secure support and approved payment route are required for commercial release. Partner payouts, additional packages and auto-renewal are conditional on commercial/legal validation; native clients and app stores are post-launch research. Do not market unvalidated features.
+Subject to founder acceptance of the proposed scope, core surfaces P01–P07, usable subscription lifecycle, tested device/traffic accounting, secure support and approved payment route are required for commercial release. Partner payouts, additional packages and auto-renewal are conditional on commercial/legal validation; native clients and app stores are post-launch research. Do not market unvalidated features.
 
 ## Acceptance
 End-to-end test with simulated accounts covers onboarding, trial, purchase, renewal, expiry, quota, device removal, duplicate payment event, provider outage, notifications, refund and deletion. Mobile/desktop and RTL layouts must be tested. Live provider and real commerce require separate approved staging verification. All unresolved claims and policy decisions are tracked in STATE.md.

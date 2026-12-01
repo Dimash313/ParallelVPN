@@ -14,4 +14,4 @@ Telegram-first subscription VPN service with a unified account, privacy-first pr
 - [Roadmap](docs/ROADMAP.md)
 - [Project state](STATE.md)
 
-The approved brand mark is two parallel diagonal bars. The service is not affiliated with other VPN providers. Availability, pricing, provider compatibility and legal readiness require validation before release.
+The approved brand concept is two parallel diagonal bars; asset provenance and usage rights are not yet verified. P01–P07 in the specification describe proposed launch scope, pending founder acceptance. The service is not affiliated with other VPN providers. Availability, pricing, provider compatibility and legal readiness require validation before release.
