@@ -32,7 +32,11 @@ The campaign editor defaults to a global percentage. Optional scopes cover
 term, device count, eligible category or promo code. The form validates
 the date range and edits a simulated draft, scheduled or paused state.
 Notification title, message, channel, audience and discount update in the
-local preview. A simulated schedule does not trigger any work.
+local preview. For both audience choices, the editor explains that future
+marketing notifications will exclude recipients who opted out and depend on
+approval of the consent and eligibility policy. The notice describes future
+behavior. The preview uses fixture audiences and has no recipient selection
+or dispatch. A simulated schedule does not trigger any work.
 
 Campaigns, catalog flags and synthetic audit events live only in memory.
 Reload or use **Reset demo session** to restore fixtures. Browser storage
@@ -52,7 +56,9 @@ EVIDENCE_DIR=/tmp/parallel-admin-001 node apps/admin-preview/browser-check.mjs
 
 The isolated Chromium checks exercise navigation, role scoping, account
 snapshots, campaign creation and validation, catalog draft isolation,
-notification text rendering, reset, Auto and reduced motion. They cover
+notification text rendering, reset, Auto and reduced motion. The audience
+control exposes the localized policy notice for both choices in RU/EN/AR.
+The browser checks cover
 RU/EN/AR in Dark and Light, three widths, and simulated 200% text at
 320 px. The screenshots use reduced motion for reproducibility.
 

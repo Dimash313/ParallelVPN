@@ -67,6 +67,11 @@ const messages = {
   cabinet: ['Кабинет', 'Cabinet', 'لوحة الحساب'],
   telegram: ['Telegram (макет)', 'Telegram (mock-up)', 'Telegram (نموذج)'],
   audience: ['Аудитория', 'Audience', 'الجمهور'],
+  marketingPolicy: [
+    'Из будущих рекламных рассылок будут исключены получатели, отказавшиеся от них. Отправка зависит от утверждения политики согласия и критериев отбора получателей.',
+    'Future marketing notifications will exclude recipients who have opted out. Sending depends on approval of the consent and eligibility policy.',
+    'ستستبعد الإشعارات التسويقية المستقبلية المستلمين الذين اختاروا إلغاء الاشتراك. يعتمد الإرسال على اعتماد سياسة الموافقة والأهلية.',
+  ],
   all: ['Все тестовые аккаунты', 'All fixture accounts', 'كل الحسابات التجريبية'],
   eligible: ['Только по условиям акции', 'Campaign-eligible accounts', 'الحسابات المؤهلة للحملة'],
   subject: ['Заголовок уведомления', 'Notification title', 'عنوان الإشعار'],

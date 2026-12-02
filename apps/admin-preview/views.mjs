@@ -18,8 +18,9 @@ const head = (symbol, title) => `<div class="card-title">${tile(symbol)}<h2>${ti
 const options = (values, selected) => values.map(([value, name]) =>
   `<option value="${escape(value)}" ${String(selected) === String(value) ? 'selected' : ''}>${escape(name)}</option>`).join('');
 const keyed = (values, l) => values.map(key => [key, l(key)]);
-const select = (name, label, choices, selected) => `<label class="field"><span>${label}</span>
-  <span class="field-select"><select name="${name}">${options(choices, selected)}</select>${icon('chevron')}</span></label>`;
+const select = (name, label, choices, selected, description) => `<label class="field"><span>${label}</span>
+  <span class="field-select"><select name="${name}"${description ? ` aria-describedby="${description}"` : ''}>
+    ${options(choices, selected)}</select>${icon('chevron')}</span></label>`;
 const input = (name, label, value, attrs = '') => `<label class="field"><span>${label}</span>
   <input name="${name}" value="${escape(value)}" ${attrs}></label>`;
 
@@ -134,7 +135,8 @@ export function viewPromotions({ l, t, number, session, draft }) {
         ${head('activity', l('notification'))}<p>${l('notificationHint')}</p>
         <div class="form-grid">
           ${select('channel', l('channel'), keyed(['cabinet', 'telegram'], l), draft.channel)}
-          ${select('audience', l('audience'), keyed(['all', 'eligible'], l), draft.audience)}
+          ${select('audience', l('audience'), keyed(['all', 'eligible'], l), draft.audience, 'marketing-policy')}
+          <p id="marketing-policy" class="quote-note">${l('marketingPolicy')}</p>
           ${input('subject', l('subject'), draft.subject, 'maxlength="80" dir="auto"')}
           <label class="field"><span>${l('message')}</span><textarea name="message" rows="3" maxlength="280" dir="auto">${escape(draft.message)}</textarea></label>
         </div>

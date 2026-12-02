@@ -15,6 +15,12 @@ const folder = process.env.EVIDENCE_DIR;
 const errors = [];
 let layouts = 0;
 let scans = 0;
+let audienceChecks = 0;
+const policyLanguage = {
+  ru: [/из будущих рекламных рассылок будут исключены получатели, отказавшиеся от них/i, /утверждения политики согласия и критериев отбора/],
+  en: [/future marketing notifications will exclude recipients who have opted out/i, /approval of the consent and eligibility policy/],
+  ar: [/ستستبعد الإشعارات التسويقية المستقبلية المستلمين الذين اختاروا إلغاء الاشتراك/, /اعتماد سياسة الموافقة والأهلية/],
+};
 
 async function setup(width) {
   const page = await browser.newPage({ viewport: { width, height: width >= 1200 ? 1100 : 920 }, reducedMotion: 'reduce' });
@@ -77,6 +83,21 @@ try {
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), description);
           assert.ok(await page.locator('a[href]').evaluateAll(links => links.every(link => link.origin === location.origin)));
           layouts++;
+          if (width === 390 && name === 'promotions' && theme === 'dark') {
+            const audience = page.locator('select[name="audience"]');
+            const notice = page.locator('#marketing-policy');
+            for (const value of ['all', 'eligible']) {
+              await audience.selectOption(value);
+              assert.equal(await audience.inputValue(), value);
+              assert.ok(await notice.isVisible(), description);
+              assert.equal(await audience.getAttribute('aria-describedby'), 'marketing-policy');
+              const copy = await notice.textContent();
+              for (const phrase of policyLanguage[language]) assert.match(copy, phrase, description);
+              assert.equal(await page.locator('[data-preview="audience"]').textContent(),
+                await audience.locator('option:checked').textContent(), description);
+              audienceChecks++;
+            }
+          }
           if (width === 390 && ['overview', 'accounts', 'promotions'].includes(name)) await scan(page, description);
           if (width === 1440 && language === 'ru' && theme === 'dark' && name === 'overview') await capture(page, 'overview-ru-dark');
           if (width === 390 && language === 'ar' && theme === 'light' && name === 'accounts') await capture(page, 'accounts-ar-light');
@@ -196,7 +217,8 @@ try {
   await page.reload();
   assert.equal(await page.locator('#theme').inputValue(), 'auto');
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ commit, browser: browser.version(), layouts, scans, violations: 0 }));
+  assert.equal(audienceChecks, 6);
+  console.log(JSON.stringify({ commit, browser: browser.version(), layouts, audienceChecks, scans, violations: 0 }));
 } finally {
   await browser.close();
   const closed = once(server, 'close');
