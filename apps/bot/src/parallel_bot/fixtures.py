@@ -21,6 +21,19 @@ class Quote:
     traffic: str | None = None
 
 
+def valid_quote(quote: Quote, selection: Selection) -> bool:
+    return quote.selection == selection and all(
+        value is None
+        or (
+            isinstance(value, str)
+            and len(value) <= 80
+            and value.isprintable()
+            and bool(value.strip())
+        )
+        for value in (quote.price, quote.traffic)
+    )
+
+
 class QuoteUnavailable(Exception):
     """The display adapter could not supply a quote."""
 

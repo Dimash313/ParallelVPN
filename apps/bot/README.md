@@ -8,8 +8,9 @@ An offline harness supplies `BotNavigation(transport, source)` to
 and `parallel-bot --check` continue to register the synthetic `/health`
 command independently of the navigation harness.
 
-- The first `/start` opens the Russian main menu in the synthetic user's
-  private chat regardless of the Telegram locale. Once the first message
+- With the channel requirement disabled, the first `/start` opens the Russian
+  main menu in the synthetic user's private chat regardless of the Telegram
+  locale. Once the first message
   is confirmed, subsequent actions edit its text and inline keyboard.
   Menu buttons open the subscription, profile, referral, help and
   connection-status screens.
@@ -37,6 +38,40 @@ after `make bootstrap`.
 ```sh
 uv run --no-sync pytest tests/test_bot.py tests/test_bot_delivery.py tests/test_bot_navigation.py
 ```
+
+## Official-channel onboarding fixture
+
+The requirement is disabled by default. An offline harness enables it by
+injecting `ChannelOnboarding(enabled=True)` and a `MembershipSource` into
+`BotNavigation`. `ChannelOnboarding.channel_url` accepts a synthetic HTTPS
+link on an `.invalid` domain. `MembershipFixtures` takes synthetic user IDs
+and states, and returns `UNKNOWN` for an unlisted user.
+
+With the requirement enabled, `/start` opens the Russian onboarding screen
+and checks the fixture. `MEMBER` opens the main menu. The join button displays
+the configured fixture URL, and the check button repeats the lookup. Pending,
+unknown, unavailable and confirmed non-member results each have their own
+message. Help remains available, and Back pauses onboarding until the user
+resumes or sends `/start` again.
+
+IDs in `ChannelOnboarding.existing_customers` retain the full navigation,
+including subscription management and Help for cancellation and refund
+requests, without a membership lookup. A verified member can return to the
+main menu in the same in-memory session without another lookup. Rechecks
+across sessions and after a restart remain a policy decision.
+
+Quote and membership fixture reads have a two-second deadline by default.
+Timeouts, source failures, and invalid results show a localized retry state.
+Leaving a screen requests cancellation of its read. Only the current frame
+can receive a result, even if a fixture returns after cancellation. Quote
+values must match the current selection and fit in 80 printable characters
+each. Empty values use `None`.
+
+BOT2-02 is addressed for local fixture reads. BOT2-01 remains open for
+delivery confirmation, recovery and transport behavior. BOT2-03 remains
+open for session lifecycle and durable, cross-process state. Live membership
+and the official channel configuration require separate approval and checks.
+[Offline audit](https://github.com/Dimash313/ParallelVPN/issues/40#issuecomment-7336500880)
 
 ## Edit-first delivery
 
