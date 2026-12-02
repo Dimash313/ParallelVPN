@@ -12,7 +12,7 @@ const probes = [
   { width: 390, height: 844, locale: 'ar-EG' },
   { width: 320, height: 740, locale: 'ru-RU', largeText: true },
 ];
-const panels = ['home', 'devices', 'bonuses', 'help'];
+const panels = ['home', 'devices', 'bonuses', 'help', 'subscription'];
 
 async function textRanges(card) {
   return card.evaluate(element => {
@@ -75,14 +75,16 @@ export async function measureArtContrast(browser, base) {
         .rail { visibility: hidden; }
         .hide-ink :is(.hero-copy,.sub-copy), .hide-ink :is(.hero-copy,.sub-copy) * {
           color: transparent !important;
+          text-decoration-color: transparent !important;
         }
       ` });
       for (const theme of ['dark', 'light']) {
         await page.locator('#top-theme').selectOption(theme);
         for (const panel of panels) {
           await page.evaluate(tab => { location.hash = tab; }, panel);
-          const card = page.locator(`#panel-${panel} :is(.hero,.sub-hero)`);
+          const card = page.locator(`main[data-screen="${panel}"] :is(.hero,.sub-hero)`);
           await card.waitFor();
+          await page.waitForFunction(() => !document.querySelector('main [aria-busy="true"]'));
           const canvas = card.locator('canvas');
           await canvas.evaluate(node => new Promise(resolve => {
             const ready = () => {
