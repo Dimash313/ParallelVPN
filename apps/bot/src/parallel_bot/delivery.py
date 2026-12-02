@@ -8,7 +8,7 @@ from typing import Protocol, TypeGuard
 
 from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
 from aiogram.methods import EditMessageText, SendMessage
-from aiogram.types import Message
+from aiogram.types import InlineKeyboardMarkup, Message
 
 _NOT_MODIFIED = frozenset(
     {
@@ -79,7 +79,9 @@ class NavigationDelivery:
         self._retry_at = 0
         self._replacement_unresolved = False
 
-    async def deliver(self, text: str) -> DeliveryResult:
+    async def deliver(
+        self, text: str, *, reply_markup: InlineKeyboardMarkup | None = None
+    ) -> DeliveryResult:
         """Make one edit attempt and, for an allowlisted rejection, one send attempt."""
         if not text.strip():
             raise ValueError("Navigation message text is required")
@@ -92,7 +94,11 @@ class NavigationDelivery:
                 raise DeliveryRateLimited((remaining + _NS_PER_SECOND - 1) // _NS_PER_SECOND)
 
             request = EditMessageText(
-                chat_id=self._chat_id, message_id=self._message_id, text=text, parse_mode=None
+                chat_id=self._chat_id,
+                message_id=self._message_id,
+                text=text,
+                parse_mode=None,
+                reply_markup=reply_markup,
             )
             try:
                 edited = await self._transport.edit(request)
@@ -113,10 +119,14 @@ class NavigationDelivery:
                     raise DeliveryUnconfirmed("Edit response did not confirm the target message")
                 return DeliveryResult(DeliveryStatus.EDITED, self._message_id)
 
-            return await self._replace(text)
+            return await self._replace(text, reply_markup)
 
-    async def _replace(self, text: str) -> DeliveryResult:
-        request = SendMessage(chat_id=self._chat_id, text=text, parse_mode=None)
+    async def _replace(
+        self, text: str, reply_markup: InlineKeyboardMarkup | None
+    ) -> DeliveryResult:
+        request = SendMessage(
+            chat_id=self._chat_id, text=text, parse_mode=None, reply_markup=reply_markup
+        )
         # Set this before awaiting, so cancellation also leaves the send unresolved.
         self._replacement_unresolved = True
         try:
