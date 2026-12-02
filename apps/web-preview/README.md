@@ -12,7 +12,7 @@ quote and record renderers. The two routes never write subscription data.
 Use the repository-pinned Node version.
 
 ```sh
-npm --prefix apps/web-preview run dev
+node apps/web-preview/serve.mjs
 ```
 
 Open `http://127.0.0.1:3000/` for the site or
@@ -36,10 +36,10 @@ and legal terms await verification and approval.
 ## Verify
 
 ```sh
-npm --prefix apps/web-preview run check
+node --test apps/web-preview/check.mjs
 npm --prefix design/preview ci --ignore-scripts
 npm --prefix design/preview exec -- playwright install --only-shell chromium
-EVIDENCE_DIR=/tmp/parallel-web-001 npm --prefix apps/web-preview test
+EVIDENCE_DIR=/tmp/parallel-web-001 node apps/web-preview/browser-check.mjs
 ```
 
 The browser suite uses the Mini App's pinned Chromium and axe tooling.

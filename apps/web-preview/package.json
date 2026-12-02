@@ -1,9 +1,0 @@
-{
-  "name": "parallelvpn-web-preview",
-  "private": true,
-  "scripts": {
-    "dev": "node serve.mjs",
-    "check": "node --test check.mjs",
-    "test": "node browser-check.mjs"
-  }
-}
