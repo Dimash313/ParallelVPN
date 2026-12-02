@@ -55,6 +55,10 @@ jobs:
         run: node --test --test-isolation=none apps/web-preview/check.mjs
       - name: Run admin preview fixture tests
         run: node --test --test-isolation=none apps/admin-preview/check.mjs
+      - name: Run disposable Boundary Core transaction tests
+        env:
+          PARALLEL_PG_BIN: /usr/lib/postgresql/16/bin
+        run: uv run --no-sync pytest -v tests/boundary_fixtures/lock_keys.py
 
   secrets:
     name: Secret scan
