@@ -49,6 +49,8 @@ jobs:
         env:
           PARALLEL_PG_BIN: /usr/lib/postgresql/16/bin
         run: uv run --no-sync pytest -v tests/core_fixtures/transactions.py
+      - name: Run lifecycle reference-model tests
+        run: uv run --no-sync pytest -q tests/lifecycle_fixtures/scenarios.py
 
   secrets:
     name: Secret scan

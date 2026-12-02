@@ -29,8 +29,11 @@ the model. The verifier's clock decides cutover. Unverified report timestamps
 and commerce events are outside the model. Known stale usage can preserve
 exhaustion, while unusable evidence cannot authorize new access.
 
+The required **Engineering checks** job runs the command above as a
+dedicated step for all 35 model cases. Default pytest collection and the
+PostgreSQL suites remain separate. Repository lint and type checks include
+the model and scenarios.
+
 These assertions exercise the model only. The [30 product acceptance cases](../../docs/contracts/P-LIFE-test-plan.md)
-remain unrun. Default pytest collection and the separate PostgreSQL CI step
-do not select this file. Repository lint and type checks include it. P-ID,
-P-LIFE, P-PAY and P-DATA versioned acceptance and authorized agreement on
-the common transaction boundary remain open.
+remain unrun. P-ID, P-LIFE, P-PAY and P-DATA versioned acceptance and
+authorized agreement on the common transaction boundary remain open.
