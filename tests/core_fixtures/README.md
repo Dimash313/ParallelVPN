@@ -5,10 +5,10 @@ These tests use the shared PostgreSQL harness. It starts a private cluster with 
 Run from the repository root after `make bootstrap`.
 
 ```sh
-PARALLEL_PG_BIN=/usr/lib/postgresql/16/bin uv run --no-sync pytest tests/core_fixtures/transactions.py
+PARALLEL_PG_BIN=/usr/lib/postgresql/16/bin uv run --no-sync pytest -v tests/core_fixtures/transactions.py
 ```
 
-The explicit file path selects this suite. The repository's default Python test collection and its separate `tests/backend` CI step do not select it. Keeping the suite opt-in lets both entry points keep their existing PostgreSQL setup. The normal lint and type checks include the fixture source.
+The required **Engineering checks** job runs this command in a dedicated step using the runner's PostgreSQL 16 installation. The log lists all ten case results. A nonzero pytest exit, including a test failure, PostgreSQL setup error or an empty collection, fails the job. The default Python suite and the existing `tests/backend` step retain their own test collection. The normal lint and type checks include the fixture source.
 
 | Fixture invariant | Cases and assertions |
 |---|---|
