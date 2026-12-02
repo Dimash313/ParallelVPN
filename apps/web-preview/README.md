@@ -56,7 +56,7 @@ for reproducible frames.
 
 The required Engineering checks run the site and cabinet fixture tests at
 the PR head. Secret scan remains a separate required check. The non-required
-Visual checks also run the Chromium suite at the PR head when changes match
-the workflow's paths, including this preview. Screenshots are uploaded to the
-`web/` directory of the `visual-<head>` artifact. Physical devices and manual
-assistive-technology checks remain outside browser evidence.
+Visual checks run the Chromium suite for relevant pull requests, including
+changes to this preview, and for pushes that change `visual.yml`. Screenshots
+are uploaded to the `web/` directory of the `visual-<head>` artifact. Physical
+devices and manual assistive-technology checks remain outside browser evidence.

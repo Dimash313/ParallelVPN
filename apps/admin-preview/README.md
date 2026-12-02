@@ -68,7 +68,7 @@ RU/EN/AR in Dark and Light, three widths, and simulated 200% text at
 
 The required Engineering checks run the admin fixture tests at the PR head.
 Secret scan remains a separate required check. The non-required Visual checks
-also run the Chromium suite at the PR head when changes match the workflow's
-paths, including this preview. Screenshots are uploaded to the `admin/`
-directory of the `visual-<head>` artifact. Physical devices and manual
-assistive-technology checks remain outside browser evidence.
+run the Chromium suite for relevant pull requests, including changes to this
+preview, and for pushes that change `visual.yml`. Screenshots are uploaded to
+the `admin/` directory of the `visual-<head>` artifact. Physical devices and
+manual assistive-technology checks remain outside browser evidence.
