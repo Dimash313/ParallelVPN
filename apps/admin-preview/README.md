@@ -48,7 +48,7 @@ outside the prototype.
 ## Verify
 
 ```sh
-node --test apps/admin-preview/check.mjs
+node --test --test-isolation=none apps/admin-preview/check.mjs
 npm --prefix design/preview ci --ignore-scripts
 npm --prefix design/preview exec -- playwright install --only-shell chromium
 EVIDENCE_DIR=/tmp/parallel-admin-001 node apps/admin-preview/browser-check.mjs
@@ -66,7 +66,9 @@ RU/EN/AR in Dark and Light, three widths, and simulated 200% text at
 - [Campaign and notification · desktop · EN / Dark](evidence/campaign-en-dark.png)
 - [Redacted account · mobile · AR / RTL / Light](evidence/accounts-ar-light.png)
 
-Engineering checks and Secret scan report results at the PR HEAD. The
-repository's Visual workflow covers Mini App paths. The admin browser
-suite runs separately. Physical device and manual assistive-technology
-checks remain open.
+The required Engineering checks run the admin fixture tests at the PR head.
+Secret scan remains a separate required check. The non-required Visual checks
+also run the Chromium suite at the PR head when changes match the workflow's
+paths, including this preview. Screenshots are uploaded to the `admin/`
+directory of the `visual-<head>` artifact. Physical devices and manual
+assistive-technology checks remain outside browser evidence.

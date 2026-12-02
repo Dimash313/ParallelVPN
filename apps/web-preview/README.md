@@ -36,7 +36,7 @@ and legal terms await verification and approval.
 ## Verify
 
 ```sh
-node --test apps/web-preview/check.mjs
+node --test --test-isolation=none apps/web-preview/check.mjs
 npm --prefix design/preview ci --ignore-scripts
 npm --prefix design/preview exec -- playwright install --only-shell chromium
 EVIDENCE_DIR=/tmp/parallel-web-001 node apps/web-preview/browser-check.mjs
@@ -54,7 +54,9 @@ for reproducible frames.
 - [Cabinet · EN / Dark](evidence/cabinet-en-dark.png)
 - [Mobile cabinet · AR / RTL / Light](evidence/cabinet-ar-light.png)
 
-The repository's Engineering checks and Secret scan run at the PR head.
-The isolated web browser suite is a separate local check. The existing
-Visual workflow targets the Mini App paths. Physical devices and manual
+The required Engineering checks run the site and cabinet fixture tests at
+the PR head. Secret scan remains a separate required check. The non-required
+Visual checks also run the Chromium suite at the PR head when changes match
+the workflow's paths, including this preview. Screenshots are uploaded to the
+`web/` directory of the `visual-<head>` artifact. Physical devices and manual
 assistive-technology checks remain outside browser evidence.

@@ -3,6 +3,8 @@ name: Visual
 on:
   pull_request:
     paths:
+      - "apps/admin-preview/**"
+      - "apps/web-preview/**"
       - "design/preview/**"
       - "packages/branding/**"
       - "packages/motion/**"
@@ -51,6 +53,12 @@ jobs:
           BASELINE_TREE="$RUNNER_TEMP/visual-baseline" EVIDENCE_DIR="$RUNNER_TEMP/visual-evidence" npm run benchmark
       - name: Record the five motion previews
         run: EVIDENCE_DIR="$RUNNER_TEMP/visual-evidence" npm run capture:motion
+      - name: Check the public site and cabinet in Chromium
+        working-directory: ${{ github.workspace }}
+        run: EVIDENCE_DIR="$RUNNER_TEMP/visual-evidence/web" node apps/web-preview/browser-check.mjs
+      - name: Check the admin preview in Chromium
+        working-directory: ${{ github.workspace }}
+        run: EVIDENCE_DIR="$RUNNER_TEMP/visual-evidence/admin" node apps/admin-preview/browser-check.mjs
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: visual-${{ github.event.pull_request.head.sha }}
