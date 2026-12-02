@@ -67,33 +67,50 @@ can receive a result, even if a fixture returns after cancellation. Quote
 values must match the current selection and fit in 80 printable characters
 each. Empty values use `None`.
 
-BOT2-02 is addressed for local fixture reads. BOT2-01 remains open for
-delivery confirmation, recovery and transport behavior. BOT2-03 remains
-open for session lifecycle and durable, cross-process state. Live membership
-and the official channel configuration require separate approval and checks.
+BOT2-02 is addressed for local fixture reads. BOT2-01 is covered by the
+offline delivery scenarios below. BOT2-03 remains open for session lifecycle
+and durable, cross-process state. Live membership and the official channel
+configuration require separate approval and checks.
 [Offline audit](https://github.com/Dimash313/ParallelVPN/issues/40#issuecomment-7336500880)
 
-## Edit-first delivery
+## Offline delivery and recovery
 
 `parallel_bot.delivery.NavigationDelivery` takes an injected
-`MessageTransport` and the numeric chat ID and positive message ID of a
-confirmed navigation message in a regular chat. Call
-`await delivery.deliver(text, reply_markup=keyboard)` to edit plain text and
-an optional inline keyboard. The result contains `edited`, `unchanged` or
-`replaced` and the confirmed message ID. The transport executes each supplied
-aiogram method at most once and propagates its original exception with the
-same method object.
+`MessageTransport` and a numeric chat ID. It can start without a message or
+with the positive ID of an already confirmed message. Call
+`await delivery.deliver(text, reply_markup=keyboard)` to send the first frame
+or edit the active one. The result contains `sent`, `edited`, `unchanged`
+or `replaced` and the confirmed message ID.
 
 | Transport outcome | Delivery behavior |
 |---|---|
-| Confirmed edit or recognized “message is not modified” rejection | Return the existing ID. |
-| `TelegramBadRequest` with exactly “Bad Request: message to edit not found” or “Bad Request: message can't be edited” for this edit | Attempt one replacement in the same chat. Keep its ID only after validating the response. |
-| Valid `TelegramRetryAfter` for this edit or send | Raise `DeliveryRateLimited` with the delay. The same instance rejects early calls with the remaining whole seconds. The caller decides when to retry. |
-| Timeout, network failure, unknown or malformed edit error | Propagate the failure without sending. A malformed success response raises `DeliveryUnconfirmed`. |
-| Replacement fails, is cancelled, or returns an invalid confirmation | Propagate the original error or `DeliveryUnconfirmed`. Further calls raise `ReplacementUnresolved` until the caller independently confirms the current message and creates a new instance with its ID. |
+| Matching edit confirmation or recognized “message is not modified” rejection | Keep the existing ID. |
+| Exact “message to edit not found” or “message can't be edited” rejection for this edit | Attempt one replacement in the same chat. Rebind only after a valid confirmation. |
+| `SendRejected` for the exact synthetic request, or valid `TelegramRetryAfter` for this call | Allow a later explicit attempt. For rate limiting, wait until the reported cooldown expires. |
+| Edit times out, is cancelled, or has an unknown result | Invalidate the keyboard. `/start` can edit the same target once the previous call settles. |
+| Initial or replacement send times out, is cancelled, or has an unknown result | Block another send and keyboard actions until the injected fake transport can reconcile the original request. |
 
-Reuse one instance per navigation message and event loop. It serializes concurrent updates, so a waiting call edits a confirmed replacement rather than sending another. This memory-only primitive does not deduplicate across instances or process restarts. Persisting or reconciling navigation IDs belongs to the future caller. The adapter does not log. Keep raw transport exceptions out of logs because they may contain request details.
+The harness can pass an asynchronous `reconcile_send` callable to
+`BotNavigation`. It looks up the original `SendMessage` in the fake
+transport's in-memory records. Return the delivered `Message` for that
+exact operation, `SendResolution.NOT_APPLIED` for terminal proof it never
+took effect, or `SendResolution.UNKNOWN` when neither is established. An
+empty lookup, elapsed time or a callback is insufficient proof. A valid
+confirmation matches the chat, message ID constraints, text and keyboard.
+After positive reconciliation the next navigation attempt edits that message.
+With terminal negative evidence an explicit `/start` can attempt a send.
+Without a reconciler an uncertain send stays blocked for that session.
 
-The offline harness handles the initial send. An uncertain initial send
-also blocks another send within the same in-memory session. Live Telegram,
-payments, entitlements and VPN service are outside this prototype's scope.
+Each operation has a two-second wait by default. An update attempts at most
+one reconciliation read, one edit and one send per delivery, with no
+automatic resend. The session serializes updates and waits for suspended
+sends or edits to settle before making further delivery changes. Callback
+acknowledgement has its own bounded attempt. A failed acknowledgement leaves
+ownership and keyboard validation in effect. Navigation handles transport
+errors without logging raw details. Caller cancellation still propagates.
+
+The fake transport can simulate an applied operation whose response was lost.
+The tests exercise both this case and requests that never took effect. State
+and reconciliation are limited to one event loop and in-memory session.
+Cross-process deduplication, live Telegram delivery and client behavior
+remain outside the verified scope.

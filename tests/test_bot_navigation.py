@@ -1,17 +1,19 @@
 """Route synthetic updates through aiogram with a recording offline transport."""
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from itertools import count
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 from aiogram import Bot, Dispatcher
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError, TelegramRetryAfter
 from aiogram.methods import AnswerCallbackQuery, EditMessageText, SendMessage
 from aiogram.types import CallbackQuery, Chat, Message, Update, User
+from parallel_bot import delivery
 from parallel_bot.copy import COPY
-from parallel_bot.delivery import DeliveryUnconfirmed, ReplacementUnresolved
+from parallel_bot.delivery import SendRejected, SendResolution
 from parallel_bot.fixtures import FixtureSource, Quote, QuoteSource, QuoteUnavailable, Selection
 from parallel_bot.navigation import BotNavigation
 from parallel_bot.onboarding import (
@@ -51,19 +53,41 @@ class FakeTransport:
         self.ids = count(10)
         self.deleted: set[int] = set()
         self.wrong_chat = False
+        self.applied_sends: dict[int, Message] = {}
+        self.send_resolutions: dict[int, Message | SendResolution] = {}
+        self.lookups: list[SendMessage] = []
+        self.before_send: Callable[[SendMessage], Awaitable[None]] | None = None
+        self.after_send: Callable[[SendMessage], Awaitable[None]] | None = None
+        self.before_edit: Callable[[EditMessageText], Awaitable[None]] | None = None
+        self.after_edit: Callable[[EditMessageText], Awaitable[None]] | None = None
+        self.on_answer: Callable[[AnswerCallbackQuery], Awaitable[None]] | None = None
+        self.before_lookup: Callable[[SendMessage], Awaitable[None]] | None = None
 
     async def send(self, request: SendMessage, /) -> Message:
         self.sends.append(request)
+        if self.before_send is not None:
+            await self.before_send(request)
         assert isinstance(request.chat_id, int)
         chat_id = request.chat_id + 1 if self.wrong_chat else request.chat_id
         sent = message(
             next(self.ids), chat_id, text=request.text, reply_markup=request.reply_markup
         )
         self.messages[chat_id] = sent
+        self.applied_sends[id(request)] = sent
+        if self.after_send is not None:
+            await self.after_send(request)
         return sent
+
+    async def reconcile_send(self, request: SendMessage, /) -> Message | SendResolution:
+        self.lookups.append(request)
+        if self.before_lookup is not None:
+            await self.before_lookup(request)
+        return self.send_resolutions.get(id(request), SendResolution.UNKNOWN)
 
     async def edit(self, request: EditMessageText, /) -> Message:
         self.edits.append(request)
+        if self.before_edit is not None:
+            await self.before_edit(request)
         assert isinstance(request.chat_id, int) and request.message_id is not None
         if request.message_id in self.deleted:
             raise TelegramBadRequest(request, "Bad Request: message to edit not found")
@@ -74,10 +98,14 @@ class FakeTransport:
             reply_markup=request.reply_markup,
         )
         self.messages[request.chat_id] = changed
+        if self.after_edit is not None:
+            await self.after_edit(request)
         return changed
 
     async def answer(self, request: AnswerCallbackQuery, /) -> None:
         self.answers.append(request)
+        if self.on_answer is not None:
+            await self.on_answer(request)
 
 
 class Harness:
@@ -88,6 +116,7 @@ class Harness:
         onboarding: ChannelOnboarding | None = None,
         membership: MembershipSource | None = None,
         timeout: float = 2.0,
+        transport_timeout: float = delivery.DEFAULT_TRANSPORT_TIMEOUT,
     ) -> None:
         self.transport = FakeTransport()
         self.bot = Mock(spec=Bot, id=500)
@@ -101,6 +130,8 @@ class Harness:
                     onboarding=onboarding,
                     membership_source=membership,
                     read_timeout=timeout,
+                    reconcile_send=self.transport.reconcile_send,
+                    transport_timeout=transport_timeout,
                 )
             )
         )
@@ -339,13 +370,315 @@ def test_unconfirmed_initial_send_does_not_send_twice() -> None:
     async def scenario() -> None:
         h = Harness()
         h.transport.wrong_chat = True
-        with pytest.raises(DeliveryUnconfirmed):
+        await h.start()
+        await asyncio.gather(h.start(), h.start())
+        assert len(h.transport.sends) == 1
+        assert len(h.transport.lookups) == 2
+        assert not h.transport.edits and OWNER not in h.transport.messages
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("rejection", ["refused", "rate_limited", "mismatched"])
+def test_initial_retry_requires_a_definite_rejection(
+    rejection: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    now = 0
+    monkeypatch.setattr(delivery, "monotonic_ns", lambda: now)
+
+    async def deny(request: SendMessage) -> None:
+        if rejection == "rate_limited":
+            raise TelegramRetryAfter(request, "synthetic-private-details", retry_after=3)
+        related_request = request if rejection == "refused" else request.model_copy()
+        raise SendRejected(related_request)
+
+    async def scenario() -> None:
+        nonlocal now
+        h = Harness()
+        h.transport.before_send = deny
+        await h.start(user(language="ar"))
+        assert len(h.transport.sends) == 1 and not h.transport.applied_sends
+        h.transport.before_send = None
+
+        if rejection == "rate_limited":
+            now = 2_999_999_999
             await h.start()
-        with pytest.raises(ReplacementUnresolved):
+            assert len(h.transport.sends) == 1 and not h.transport.lookups
+            now = 3_000_000_000
+
+        await asyncio.gather(h.start(), h.start())
+        if rejection == "mismatched":
+            assert len(h.transport.sends) == 1 and not h.transport.applied_sends
+            assert len(h.transport.lookups) == 2
+            assert all(request is h.transport.sends[0] for request in h.transport.lookups)
+            return
+        assert len(h.transport.sends) == 2 and len(h.transport.applied_sends) == 1
+        assert [edit.message_id for edit in h.transport.edits] == [h.current().message_id]
+        assert not h.transport.lookups
+        assert "Главное меню" in h.text()
+
+    asyncio.run(scenario())
+    assert "synthetic-private-details" not in caplog.text
+
+
+@pytest.mark.parametrize("path", ["initial", "replacement"])
+def test_ambiguous_send_reconciles_exact_message_without_resending(path: str) -> None:
+    async def lose_response(request: SendMessage) -> None:
+        raise TelegramNetworkError(request, "synthetic response lost after applying send")
+
+    async def scenario() -> None:
+        h = Harness()
+        original_callback = None
+        if path == "replacement":
             await h.start()
+            original_callback = h.tap("Моя подписка")
+            h.transport.deleted.add(h.current().message_id)
+        h.transport.after_send = lose_response
+        if original_callback is None:
+            await h.start()
+        else:
+            await h.feed(original_callback)
+
+        pending = h.transport.sends[-1]
+        applied = h.current()
+        unconfirmed = h.tap("Мой профиль" if path == "initial" else "Настроить подписку")
+        sent_count = len(h.transport.sends)
+        edit_count = len(h.transport.edits)
+        await h.feed(unconfirmed)
+        if original_callback is not None:
+            await h.feed(original_callback)
+        await h.start()
+        assert h.transport.answers[-1].text == COPY["ru"]["stale"]
+        assert len(h.transport.edits) == edit_count
+
+        for mismatched in (
+            applied.model_copy(update={"reply_markup": None}),
+            applied.model_copy(update={"text": "unrelated synthetic message"}),
+            applied.model_copy(update={"chat": Chat(id=OWNER + 1, type="private")}),
+            applied.model_copy(update={"message_id": 0}),
+        ):
+            h.transport.send_resolutions[id(pending)] = mismatched
+            await h.start()
+        assert len(h.transport.sends) == sent_count
+        assert len(h.transport.edits) == edit_count
+        assert len(h.transport.lookups) == 5
+        assert all(request is pending for request in h.transport.lookups)
+
+        h.transport.send_resolutions[id(pending)] = h.transport.applied_sends[id(pending)]
+        await h.start()
+        assert h.current().message_id == applied.message_id
+        assert "Главное меню" in h.text()
+        assert h.transport.edits[-1].message_id == applied.message_id
+        await h.feed(unconfirmed)
+        assert h.transport.answers[-1].text == COPY["ru"]["stale"]
+        await h.press("Помощь")
+        assert COPY["ru"]["help_text"] in h.text()
+        assert len(h.transport.sends) == sent_count
+
+    asyncio.run(scenario())
+
+
+def test_authoritative_no_send_permits_one_retry() -> None:
+    async def fail_before_applying(_: SendMessage) -> None:
+        raise TimeoutError("synthetic result unknown to caller")
+
+    async def scenario() -> None:
+        h = Harness()
+        h.transport.before_send = fail_before_applying
+        await h.start()
+        h.transport.before_send = None
+        await h.start()
+        assert len(h.transport.sends) == 1 and not h.transport.applied_sends
+        original = h.transport.sends[0]
+        h.transport.send_resolutions[id(original)] = SendResolution.NOT_APPLIED
+        await asyncio.gather(h.start(), h.start())
+        assert len(h.transport.sends) == len(h.transport.lookups) == 2
+        assert all(request is original for request in h.transport.lookups)
+        assert len(h.transport.applied_sends) == len(h.transport.edits) == 1
+        assert "Главное меню" in h.text()
+
+    asyncio.run(scenario())
+
+
+class PausedAttempt:
+    """Emulate a transport call that finishes only after cancellation was delivered."""
+
+    def __init__(self) -> None:
+        self.entered = asyncio.Event()
+        self.cancelled = asyncio.Event()
+        self.release = asyncio.Event()
+        self.finished = asyncio.Event()
+
+    async def __call__(self, _: object) -> None:
+        self.entered.set()
+        try:
+            await self.release.wait()
+        except asyncio.CancelledError:
+            self.cancelled.set()
+            await self.release.wait()
+        finally:
+            self.finished.set()
+
+
+@pytest.mark.parametrize("interrupt", ["deadline", "caller_cancelled"])
+def test_unfinished_send_and_lookup_cannot_enable_another_send(interrupt: str) -> None:
+    async def scenario() -> None:
+        h = Harness(transport_timeout=0.01 if interrupt == "deadline" else 1.0)
+        paused = PausedAttempt()
+        h.transport.after_send = paused
+        start = asyncio.create_task(h.start())
+        try:
+            await paused.entered.wait()
+            if interrupt == "caller_cancelled":
+                start.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await start
+            else:
+                await start
+            await paused.cancelled.wait()
+            await h.start()
+            assert len(h.transport.sends) == len(h.transport.applied_sends) == 1
+            assert not h.transport.lookups and not h.transport.edits
+        finally:
+            paused.release.set()
+        await paused.finished.wait()
+
+        original = h.transport.sends[0]
+        h.transport.send_resolutions[id(original)] = h.transport.applied_sends[id(original)]
+        lookup = PausedAttempt()
+        h.transport.before_lookup = lookup
+        retry = asyncio.create_task(h.start())
+        try:
+            await lookup.entered.wait()
+            retry.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await retry
+            await lookup.cancelled.wait()
+            await h.start()
+            assert len(h.transport.lookups) == 1 and not h.transport.edits
+        finally:
+            lookup.release.set()
+        await lookup.finished.wait()
+
+        h.transport.before_lookup = None
+        await h.start()
+        assert len(h.transport.lookups) == 2 and len(h.transport.edits) == 1
+        assert len(h.transport.sends) == 1 and "Главное меню" in h.text()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+def test_ambiguous_edit_retires_both_keyboards_and_keeps_the_saved_language() -> None:
+    async def lose_response(request: EditMessageText) -> None:
+        raise TelegramNetworkError(request, "synthetic response lost after applying edit")
+
+    async def scenario() -> None:
+        h = Harness()
+        await h.start()
+        await h.open_languages()
+        original = h.current().message_id
+        old_choice = h.tap("العربية")
+        h.transport.after_edit = lose_response
+        await h.press("English")
+        assert "Language: English" in h.text()
+        new_choice = h.tap("Back")
+        edit_count = len(h.transport.edits)
+        await h.feed(old_choice)
+        await h.feed(new_choice)
+        assert len(h.transport.edits) == edit_count
+        assert [a.text for a in h.transport.answers[-2:]] == [COPY["ru"]["stale"]] * 2
+
+        h.transport.after_edit = None
+        await h.start()
+        assert h.current().message_id == original and "Главное меню" in h.text()
+        await h.press("Моя подписка")
+        assert COPY["ru"]["status"] in h.text()
         assert len(h.transport.sends) == 1
 
     asyncio.run(scenario())
+
+
+def test_late_edit_cannot_overlap_recovery_edit() -> None:
+    async def scenario() -> None:
+        h = Harness(transport_timeout=0.01)
+        await h.start()
+        original = h.current().message_id
+        paused = PausedAttempt()
+        h.transport.before_edit = paused
+        try:
+            await h.press("Мой профиль")
+            await paused.cancelled.wait()
+            assert "Главное меню" in h.text()
+            await h.start()
+            assert len(h.transport.edits) == 1
+        finally:
+            paused.release.set()
+        await paused.finished.wait()
+        assert "Мой профиль" in h.text()
+        late_choice = h.tap("Язык интерфейса")
+        await h.feed(late_choice)
+        assert h.transport.answers[-1].text == COPY["ru"]["stale"]
+        h.transport.before_edit = None
+        await h.start()
+        assert h.current().message_id == original and "Главное меню" in h.text()
+        assert len(h.transport.edits) == 2 and len(h.transport.sends) == 1
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+@pytest.mark.parametrize("kind", ["error", "deadline", "transport_cancelled"])
+def test_failed_acknowledgement_never_replays_navigation(
+    kind: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def fail(_: AnswerCallbackQuery) -> None:
+        if kind == "error":
+            raise RuntimeError("synthetic-private-details")
+        if kind == "transport_cancelled":
+            raise asyncio.CancelledError
+        await asyncio.Event().wait()
+
+    async def scenario() -> None:
+        h = Harness(transport_timeout=0.01)
+        await h.start()
+        h.transport.on_answer = fail
+        callback = h.tap("Моя подписка")
+        for _ in range(3):
+            await h.feed(callback)
+        assert COPY["ru"]["status"] in h.text()
+        assert len(h.transport.sends) == len(h.transport.edits) == 1
+        assert [answer.text for answer in h.transport.answers] == [
+            None,
+            COPY["ru"]["stale"],
+            COPY["ru"]["stale"],
+        ]
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+    assert "synthetic-private-details" not in caplog.text
+
+
+def test_caller_cancellation_during_acknowledgement_leaves_frame_current() -> None:
+    async def scenario() -> None:
+        h = Harness()
+        await h.start()
+        h.transport.on_answer = paused = PausedAttempt()
+        callback = h.tap("Мой профиль")
+        press = asyncio.create_task(h.feed(callback))
+        try:
+            await paused.entered.wait()
+            press.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await press
+            await paused.cancelled.wait()
+            assert not h.transport.edits
+        finally:
+            paused.release.set()
+        await paused.finished.wait()
+        h.transport.on_answer = None
+        await h.feed(callback)
+        assert COPY["ru"]["profile_text"] in h.text()
+        assert len(h.transport.edits) == len(h.transport.sends) == 1
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
 
 
 def test_all_subscription_choices_and_labeled_sample() -> None:

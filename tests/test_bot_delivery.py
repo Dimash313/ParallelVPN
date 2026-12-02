@@ -63,7 +63,9 @@ class FakeTransport:
         if self.edit_reply is not None:
             return self.edit_reply
         assert request.message_id is not None
-        return message(request.message_id)
+        return message(request.message_id).model_copy(
+            update={"text": request.text, "reply_markup": request.reply_markup}
+        )
 
     async def send(self, request: SendMessage, /) -> Message:
         self.sends.append(request)
@@ -189,12 +191,23 @@ def test_edit_failure_propagates_without_fallback_or_logging(
     assert not caplog.records
 
 
-@pytest.mark.parametrize("reply", [True, False, message(ORIGINAL, chat_id=CHAT + 1), message(99)])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        True,
+        False,
+        message(ORIGINAL, chat_id=CHAT + 1),
+        message(99),
+        message(ORIGINAL).model_copy(update={"text": "stale text"}),
+    ],
+)
 def test_malformed_edit_confirmation_never_sends(reply: Message | bool) -> None:
     fake = FakeTransport()
     fake.edit_reply = reply
+    nav = fake.navigation()
     with pytest.raises(DeliveryUnconfirmed):
-        asyncio.run(fake.navigation().deliver(TEXT))
+        asyncio.run(nav.deliver(TEXT))
+    assert nav.frame_uncertain
     assert len(fake.edits) == 1
     assert fake.sends == []
 
