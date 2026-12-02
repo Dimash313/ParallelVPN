@@ -14,7 +14,14 @@ from parallel_bot.copy import COPY
 from parallel_bot.delivery import DeliveryUnconfirmed, ReplacementUnresolved
 from parallel_bot.fixtures import FixtureSource, Quote, QuoteSource, QuoteUnavailable, Selection
 from parallel_bot.navigation import BotNavigation
+from parallel_bot.onboarding import (
+    ChannelOnboarding,
+    Membership,
+    MembershipFixtures,
+    MembershipSource,
+)
 from parallel_bot.router import create_router
+from parallel_bot.screens import Screen, View, render
 
 OWNER = 101
 DATE = datetime(2026, 1, 1, tzinfo=UTC)
@@ -74,13 +81,28 @@ class FakeTransport:
 
 
 class Harness:
-    def __init__(self, source: QuoteSource | None = None) -> None:
+    def __init__(
+        self,
+        source: QuoteSource | None = None,
+        *,
+        onboarding: ChannelOnboarding | None = None,
+        membership: MembershipSource | None = None,
+        timeout: float = 2.0,
+    ) -> None:
         self.transport = FakeTransport()
         self.bot = Mock(spec=Bot, id=500)
         self.bot.usernames = AsyncMock(return_value=["synthetic_bot"])
         self.dispatcher = Dispatcher(disable_fsm=True)
         self.dispatcher.include_router(
-            create_router(navigation=BotNavigation(self.transport, source))
+            create_router(
+                navigation=BotNavigation(
+                    self.transport,
+                    source,
+                    onboarding=onboarding,
+                    membership_source=membership,
+                    read_timeout=timeout,
+                )
+            )
         )
         self.ids = count(1000)
 
@@ -351,12 +373,17 @@ def test_a_delayed_quote_cannot_replace_a_new_summary() -> None:
     class Deferred(QuoteSource):
         def __init__(self) -> None:
             self.waiting = asyncio.Event()
+            self.cancelled = asyncio.Event()
             self.finish = asyncio.Event()
 
         async def read_quote(self, selection: Selection, /) -> Quote:
             if selection.devices == 1:
                 self.waiting.set()
-                await self.finish.wait()
+                try:
+                    await self.finish.wait()
+                except asyncio.CancelledError:
+                    self.cancelled.set()
+                    await self.finish.wait()
                 return Quote(selection, price="superseded fixture")
             return Quote(selection, price="current fixture")
 
@@ -371,6 +398,7 @@ def test_a_delayed_quote_cannot_replace_a_new_summary() -> None:
             await source.waiting.wait()
             assert "Loading the quote" in h.text()
             await h.press("Change devices")
+            await source.cancelled.wait()
             await h.press("10")
             edits = len(h.transport.edits)
             assert "current fixture" in h.text() and "Devices: 10" in h.text()
@@ -409,3 +437,244 @@ def test_mismatched_and_unavailable_quote_recover_via_retry() -> None:
         assert all("wrong selection" not in (edit.text or "") for edit in h.transport.edits)
 
     asyncio.run(scenario())
+
+
+class MutableMembership:
+    def __init__(self, state: Membership) -> None:
+        self.state = state
+        self.reads: list[int] = []
+
+    async def read_membership(self, user_id: int) -> Membership:
+        self.reads.append(user_id)
+        return self.state
+
+
+def test_disabled_and_existing_customer_access_without_membership() -> None:
+    async def scenario() -> None:
+        source = MutableMembership(Membership.NOT_MEMBER)
+        disabled = Harness(membership=source)
+        await disabled.start()
+        assert "Главное меню" in disabled.text() and not disabled.transport.edits
+
+        customer = Harness(
+            onboarding=ChannelOnboarding(enabled=True, existing_customers=frozenset({OWNER})),
+            membership=source,
+        )
+        await customer.start(user(language="ar"))
+        await customer.press("Моя подписка")
+        assert COPY["ru"]["status"] in customer.text()
+        await customer.press("Настроить подписку")
+        await customer.press("90 дней")
+        await customer.press("3")
+        assert "Устройства: 3" in customer.text()
+        await customer.press("Главное меню")
+        await customer.press("Помощь")
+        assert COPY["ru"]["support_requests"] in customer.text()
+        await customer.start()
+        assert "Главное меню" in customer.text()
+        assert source.reads == []
+
+    asyncio.run(scenario())
+
+
+def test_verified_first_start_enters_home_and_returning_session_is_not_rechecked() -> None:
+    async def scenario() -> None:
+        source = MutableMembership(Membership.MEMBER)
+        h = Harness(onboarding=ChannelOnboarding(enabled=True), membership=source)
+        await h.start(user(language="en"))
+        assert "Главное меню" in h.text() and len(h.transport.sends) == 1
+        await h.open_languages()
+        await h.press("English")
+        source.state = Membership.NOT_MEMBER
+        await h.start(user(language="ar"))
+        assert "Main menu" in h.text()
+        assert source.reads == [OWNER]
+
+    asyncio.run(scenario())
+
+
+def test_membership_statuses_help_back_and_explicit_recheck() -> None:
+    async def scenario() -> None:
+        source = MutableMembership(Membership.NOT_MEMBER)
+        config = ChannelOnboarding(enabled=True, channel_url="https://offline.invalid/channel")
+        h = Harness(onboarding=config, membership=source)
+        await h.start(user(language="ar"))
+        ru = COPY["ru"]
+        assert ru["membership_not_member"] in h.text()
+        keyboard = h.current().reply_markup
+        assert keyboard is not None
+        join = keyboard.inline_keyboard[0][0]
+        assert join.text == "Подписаться на канал" and join.url == config.channel_url
+        assert join.callback_data is None
+        assert h.labels() == [["Подписаться на канал"], ["Проверить подписку"], ["Помощь", "Назад"]]
+
+        old_check = h.tap("Проверить подписку")
+        reads = len(source.reads)
+        await h.press("Помощь")
+        assert ru["membership_help"] in h.text() and ru["support_requests"] in h.text()
+        await h.press("Назад")
+        assert ru["membership"] in h.text()
+        await h.feed(old_check)
+        assert len(source.reads) == reads and h.transport.answers[-1].text == ru["stale"]
+        await h.press("Назад")
+        assert ru["membership_pause"] in h.text()
+        await h.press("Помощь")
+        await h.press("Назад")
+        assert ru["membership_pause"] in h.text()
+        await h.press("Вернуться к проверке подписки")
+        assert ru["membership_not_member"] in h.text()
+        for state in (Membership.PENDING, Membership.UNKNOWN, Membership.UNAVAILABLE):
+            source.state = state
+            await h.press("Проверить подписку")
+            assert ru[f"membership_{state}"] in h.text()
+            assert "Моя подписка" not in {button for row in h.labels() for button in row}
+        source.state = Membership.MEMBER
+        await h.press("Проверить подписку")
+        assert "Главное меню" in h.text() and len(h.transport.sends) == 1
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("language", ["ru", "en", "ar"])
+def test_onboarding_localized_with_synthetic_url(language: str) -> None:
+    copy = COPY[language]
+    channel = ChannelOnboarding().channel_url
+    for state in (
+        None,
+        Membership.NOT_MEMBER,
+        Membership.PENDING,
+        Membership.UNKNOWN,
+        Membership.UNAVAILABLE,
+    ):
+        frame = render(View(Screen.MEMBERSHIP, membership=state), language, channel_url=channel)
+        assert copy[f"membership_{state or 'checking'}"] in frame.text
+        buttons = frame.keyboard.inline_keyboard
+        assert buttons[0][0].text == copy["membership_join"] and buttons[0][0].url == channel
+        assert [button.text for button in buttons[-1]] == [copy["help"], copy["back"]]
+        if state is not None:
+            assert buttons[1][0].text == copy["membership_check"]
+    with pytest.raises(ValueError):
+        ChannelOnboarding(enabled=True, channel_url="https://example.org/real-channel")
+
+
+def test_enabled_fixture_defaults_to_unknown() -> None:
+    async def scenario() -> None:
+        h = Harness(
+            onboarding=ChannelOnboarding(enabled=True),
+            membership=MembershipFixtures({OWNER + 1: Membership.MEMBER}),
+        )
+        await h.start()
+        assert COPY["ru"]["membership_unknown"] in h.text()
+        await h.start(user(OWNER + 1))
+        assert "Главное меню" in h.text(OWNER + 1)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("resource", ["membership", "quote"])
+@pytest.mark.parametrize("failure", ["unexpected", "cancelled", "timeout", "invalid"])
+def test_fixture_read_failures_are_bounded_localized_and_retryable(
+    resource: str, failure: str
+) -> None:
+    class FailingFixture:
+        def __init__(self) -> None:
+            self.attempts = 0
+            self.stopped = asyncio.Event()
+            self.release = asyncio.Event()
+            self.finished = asyncio.Event()
+
+        async def fail_once(self) -> bool:
+            self.attempts += 1
+            if self.attempts != 1:
+                return False
+            if failure == "unexpected":
+                raise RuntimeError("internal fixture detail")
+            if failure == "cancelled":
+                raise asyncio.CancelledError
+            if failure == "timeout":
+                try:
+                    await self.release.wait()
+                except asyncio.CancelledError:
+                    self.stopped.set()
+                    await self.release.wait()
+                finally:
+                    self.finished.set()
+            return True
+
+        async def read_quote(self, selection: Selection) -> Quote:
+            if await self.fail_once():
+                return Quote(selection, price="x" * 81)
+            return Quote(selection)
+
+        async def read_membership(self, _user_id: int) -> Membership:
+            if await self.fail_once():
+                # A string with the same text is not a verified enum response.
+                return "member"  # type: ignore[return-value]
+            return Membership.MEMBER
+
+    async def scenario() -> None:
+        fixture = FailingFixture()
+        if resource == "membership":
+            h = Harness(
+                onboarding=ChannelOnboarding(enabled=True),
+                membership=fixture,
+                timeout=0.02,
+            )
+            await h.start()
+            assert COPY["ru"]["membership_unavailable"] in h.text()
+            await h.press("Проверить подписку")
+            assert "Главное меню" in h.text()
+        else:
+            h = Harness(fixture, timeout=0.02)
+            await h.start_english()
+            await h.terms()
+            await h.press("180 days")
+            await h.press("3")
+            assert COPY["en"]["quote_failure"] in h.text()
+            assert "x" * 81 not in h.text()
+            await h.press("Retry quote")
+            assert h.text().count("Not configured") == 2
+        assert all("internal fixture detail" not in (edit.text or "") for edit in h.transport.edits)
+        if failure == "timeout":
+            await fixture.stopped.wait()
+            # Even an adapter that delays cancellation must not delay the retry screen.
+            edits = len(h.transport.edits)
+            fixture.release.set()
+            await fixture.finished.wait()
+            assert len(h.transport.edits) == edits
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+def test_departed_membership_read_is_cancelled_and_late_verification_is_ignored() -> None:
+    class DelayedMembership:
+        def __init__(self) -> None:
+            self.started = asyncio.Event()
+            self.cancelled = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def read_membership(self, _user_id: int) -> Membership:
+            self.started.set()
+            try:
+                await self.release.wait()
+            except asyncio.CancelledError:
+                self.cancelled.set()
+                await self.release.wait()
+            return Membership.MEMBER
+
+    async def scenario() -> None:
+        source = DelayedMembership()
+        h = Harness(onboarding=ChannelOnboarding(enabled=True), membership=source)
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(h.start())
+            await source.started.wait()
+            assert COPY["ru"]["membership_checking"] in h.text()
+            await h.press("Назад")
+            await source.cancelled.wait()
+            source.release.set()
+        assert COPY["ru"]["membership_pause"] in h.text()
+        assert len(h.transport.sends) == 1 and len(h.transport.edits) == 1
+        await h.press("Вернуться к проверке подписки")
+        assert "Главное меню" in h.text()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))

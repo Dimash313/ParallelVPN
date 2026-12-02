@@ -1,7 +1,8 @@
 """In-memory private-chat navigation for an injected offline transport."""
 
-from asyncio import Lock
+from asyncio import Lock, Task, create_task, wait
 from dataclasses import dataclass, field, replace
+from math import isfinite
 from typing import Protocol
 
 from aiogram.methods import AnswerCallbackQuery, SendMessage
@@ -14,7 +15,13 @@ from parallel_bot.delivery import (
     NavigationDelivery,
     ReplacementUnresolved,
 )
-from parallel_bot.fixtures import FixtureSource, QuoteSource, QuoteUnavailable
+from parallel_bot.fixtures import FixtureSource, Quote, QuoteSource, valid_quote
+from parallel_bot.onboarding import (
+    ChannelOnboarding,
+    Membership,
+    MembershipFixtures,
+    MembershipSource,
+)
 from parallel_bot.screens import Frame, Screen, View, render
 
 
@@ -30,16 +37,38 @@ class Session:
     message_id: int | None = None
     frame: Frame | None = None
     started: bool = False
+    admitted: bool = False
+    read: Task[Quote | Membership] | None = None
 
 
 def _owns_chat(message: Message, user_id: int) -> bool:
     return message.chat.type == "private" and message.chat.id == user_id and user_id > 0
 
 
+def _consume_read(task: Task[Quote | Membership]) -> None:
+    if not task.cancelled():
+        task.exception()
+
+
 class BotNavigation:
-    def __init__(self, transport: NavigationTransport, source: QuoteSource | None = None) -> None:
+    def __init__(
+        self,
+        transport: NavigationTransport,
+        source: QuoteSource | None = None,
+        *,
+        onboarding: ChannelOnboarding | None = None,
+        membership_source: MembershipSource | None = None,
+        read_timeout: float = 2.0,
+    ) -> None:
+        if not isfinite(read_timeout) or read_timeout <= 0:
+            raise ValueError("Fixture read timeout must be finite and positive")
         self._transport = transport
         self._source = source if source is not None else FixtureSource()
+        self._onboarding = onboarding if onboarding is not None else ChannelOnboarding()
+        self._membership = (
+            membership_source if membership_source is not None else MembershipFixtures()
+        )
+        self._read_timeout = read_timeout
         self._sessions: dict[int, Session] = {}
 
     async def start(self, message: Message) -> None:
@@ -49,7 +78,13 @@ class BotNavigation:
         chat_id = message.chat.id
         session = self._sessions.setdefault(chat_id, Session())
         async with session.lock:
-            frame = render(View(), session.language)
+            gated = (
+                self._onboarding.enabled
+                and not session.admitted
+                and chat_id not in self._onboarding.existing_customers
+            )
+            view = View(Screen.MEMBERSHIP if gated else Screen.HOME)
+            frame = self._render(view, session.language)
             if session.delivery is None:
                 if session.started:
                     raise ReplacementUnresolved("Confirm the initial navigation message first")
@@ -78,6 +113,8 @@ class BotNavigation:
                 session.frame = frame
             else:
                 await self._show(session, frame)
+        if gated:
+            await self._resolve(session, view, frame, chat_id)
 
     async def callback(self, query: CallbackQuery) -> None:
         message = query.message
@@ -104,32 +141,65 @@ class BotNavigation:
                 return
             await self._answer(query)
             language = view.language_override or session.language
-            next_frame = render(view, language)
+            next_frame = self._render(view, language)
             await self._show(session, next_frame)
             session.language = language
-        if view.screen == Screen.SUMMARY:
-            await self._resolve_quote(session, view, next_frame)
+        if view.screen == Screen.SUMMARY or (
+            view.screen == Screen.MEMBERSHIP and view.membership is None
+        ):
+            await self._resolve(session, view, next_frame, user.id)
 
     async def _answer(self, query: CallbackQuery, text: str | None = None) -> None:
         await self._transport.answer(AnswerCallbackQuery(callback_query_id=query.id, text=text))
+
+    def _render(self, view: View, language: str) -> Frame:
+        return render(view, language, channel_url=self._onboarding.channel_url)
 
     async def _show(self, session: Session, frame: Frame) -> None:
         assert session.delivery is not None
         result = await session.delivery.deliver(frame.text, reply_markup=frame.keyboard)
         session.message_id = result.message_id
         session.frame = frame
+        if session.read is not None:
+            session.read.cancel()
+            session.read = None
 
-    async def _resolve_quote(self, session: Session, view: View, pending: Frame) -> None:
+    async def _read_fixture(self, view: View, user_id: int) -> Quote | Membership:
+        if view.screen == Screen.MEMBERSHIP:
+            return await self._membership.read_membership(user_id)
+        return await self._source.read_quote(view.selection)
+
+    async def _bounded_result(self, task: Task[Quote | Membership]) -> Quote | Membership | None:
         try:
-            quote = await self._source.read_quote(view.selection)
-        except QuoteUnavailable:
-            quote = None
+            done, _ = await wait((task,), timeout=self._read_timeout)
+            return task.result() if done and not task.cancelled() else None
+        except Exception:
+            return None
+        finally:
+            if not task.done() and not task.cancelling():
+                task.cancel()
+
+    async def _resolve(self, session: Session, view: View, pending: Frame, user_id: int) -> None:
         async with session.lock:
             if session.frame is not pending:
                 return
-            final = (
-                replace(view, quote=quote)
-                if quote is not None and quote.selection == view.selection
-                else replace(view, failed=True)
-            )
-            await self._show(session, render(final, session.language))
+            task = session.read = create_task(self._read_fixture(view, user_id))
+            task.add_done_callback(_consume_read)
+
+        result = await self._bounded_result(task)
+        async with session.lock:
+            if session.frame is not pending:
+                return
+            session.read = None
+            if view.screen == Screen.MEMBERSHIP:
+                state = result if isinstance(result, Membership) else Membership.UNAVAILABLE
+                final = View() if state is Membership.MEMBER else replace(view, membership=state)
+            else:
+                final = (
+                    replace(view, quote=result)
+                    if isinstance(result, Quote) and valid_quote(result, view.selection)
+                    else replace(view, failed=True)
+                )
+            await self._show(session, self._render(final, session.language))
+            if view.screen == Screen.MEMBERSHIP and final.screen == Screen.HOME:
+                session.admitted = True
