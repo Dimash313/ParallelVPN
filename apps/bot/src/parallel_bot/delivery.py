@@ -1,6 +1,7 @@
 """Edit-first delivery through an injected Telegram transport."""
 
 from asyncio import Lock, Task, create_task, wait
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from math import isfinite
@@ -108,6 +109,13 @@ async def await_transport[T](task: Task[T], seconds: float) -> T:
             task.add_done_callback(_discard_result)
 
 
+def _retry_seconds(error: TelegramRetryAfter, request: EditMessageText | SendMessage) -> int | None:
+    seconds = error.retry_after
+    if error.method is not request or type(seconds) is not int or seconds <= 0:
+        return None
+    return seconds
+
+
 class NavigationDelivery:
     """One event-loop instance for a navigation message in a regular chat.
 
@@ -178,15 +186,15 @@ class NavigationDelivery:
         )
         was_uncertain = self._edit_uncertain
         self._edit_uncertain = True
-        self._edit_attempt = create_task(self._transport.edit(request))
+        self._edit_attempt = create_task(self._mutate(request, self._transport.edit))
         try:
             edited = await await_transport(self._edit_attempt, self._transport_timeout)
         except TelegramRetryAfter as error:
-            limit = self._rate_limit(error, request)
-            if limit is None:
+            seconds = _retry_seconds(error, request)
+            if seconds is None:
                 raise
             self._edit_uncertain = was_uncertain
-            raise limit from None
+            raise DeliveryRateLimited(seconds) from None
         except TelegramBadRequest as error:
             if error.method is not request or not isinstance(error.message, str):
                 raise
@@ -213,7 +221,7 @@ class NavigationDelivery:
         )
         status = DeliveryStatus.SENT if self._message_id is None else DeliveryStatus.REPLACED
         pending = self._pending_send = PendingSend(
-            request, create_task(self._transport.send(request))
+            request, create_task(self._mutate(request, self._transport.send))
         )
         try:
             sent = await await_transport(pending.attempt, self._transport_timeout)
@@ -222,17 +230,39 @@ class NavigationDelivery:
                 self._pending_send = None
             raise
         except TelegramRetryAfter as error:
-            limit = self._rate_limit(error, request)
-            if limit is None:
+            seconds = _retry_seconds(error, request)
+            if seconds is None:
                 raise
             self._pending_send = None
-            raise limit from None
+            raise DeliveryRateLimited(seconds) from None
         return DeliveryResult(status, self._confirm_send(sent, request))
 
+    async def _mutate[Request: EditMessageText | SendMessage, Result](
+        self, request: Request, execute: Callable[[Request], Awaitable[Result]]
+    ) -> Result:
+        try:
+            return await execute(request)
+        except TelegramRetryAfter as error:
+            seconds = _retry_seconds(error, request)
+            if seconds is not None:
+                # Record the deadline before the attempt completes, even if its waiter left.
+                self._retry_at = max(self._retry_at, monotonic_ns() + seconds * _NS_PER_SECOND)
+            raise
+
     async def _settle_send(self, pending: PendingSend) -> None:
+        attempt = pending.attempt
+        if attempt.done() and not attempt.cancelled():
+            error = attempt.exception()
+            if (
+                isinstance(error, TelegramRetryAfter)
+                and _retry_seconds(error, pending.request) is not None
+            ):
+                # The cooldown has elapsed and this exact request was rejected.
+                self._pending_send = None
+                return
         if (
             self._reconcile_send is None
-            or not pending.attempt.done()
+            or not attempt.done()
             or (pending.lookup is not None and not pending.lookup.done())
         ):
             raise ReplacementUnresolved("Confirm the previous send before delivering again")
@@ -267,12 +297,3 @@ class NavigationDelivery:
             and response.chat.id == self._chat_id
             and (self._chat_id < 0 or response.chat.type == "private")
         )
-
-    def _rate_limit(
-        self, error: TelegramRetryAfter, request: EditMessageText | SendMessage
-    ) -> DeliveryRateLimited | None:
-        seconds = error.retry_after
-        if error.method is not request or type(seconds) is not int or seconds <= 0:
-            return None
-        self._retry_at = monotonic_ns() + seconds * _NS_PER_SECOND
-        return DeliveryRateLimited(seconds)

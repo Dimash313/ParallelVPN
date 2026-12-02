@@ -86,7 +86,8 @@ or `replaced` and the confirmed message ID.
 |---|---|
 | Matching edit confirmation or recognized “message is not modified” rejection | Keep the existing ID. |
 | Exact “message to edit not found” or “message can't be edited” rejection for this edit | Attempt one replacement in the same chat. Rebind only after a valid confirmation. |
-| `SendRejected` for the exact synthetic request, or valid `TelegramRetryAfter` for this call | Allow a later explicit attempt. For rate limiting, wait until the reported cooldown expires. |
+| `SendRejected` for the exact synthetic request | Allow a later explicit attempt. |
+| Valid `TelegramRetryAfter` for the exact edit or send | Block new delivery attempts until the monotonic cooldown expires. This also applies when the response arrives after caller timeout or cancellation. |
 | Edit times out, is cancelled, or has an unknown result | Invalidate the keyboard. `/start` can edit the same target once the previous call settles. |
 | Initial or replacement send times out, is cancelled, or has an unknown result | Block another send and keyboard actions until the injected fake transport can reconcile the original request. |
 
@@ -99,7 +100,12 @@ empty lookup, elapsed time or a callback is insufficient proof. A valid
 confirmation matches the chat, message ID constraints, text and keyboard.
 After positive reconciliation the next navigation attempt edits that message.
 With terminal negative evidence an explicit `/start` can attempt a send.
-Without a reconciler an uncertain send stays blocked for that session.
+A late `TelegramRetryAfter` tied to the original send is itself evidence of
+rejection when it gives a positive integer delay. The cooldown begins when
+the transport reports the rejection. Until it expires, neither reconciliation
+nor another edit or send runs. Without valid terminal evidence an uncertain
+send stays blocked. An uncertain keyboard stays invalid until a new frame is
+confirmed.
 
 Each operation has a two-second wait by default. An update attempts at most
 one reconciliation read, one edit and one send per delivery, with no

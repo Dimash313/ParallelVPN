@@ -1,7 +1,7 @@
 """Synthetic Telegram requests and messages. The fake never opens a connection."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 import pytest
@@ -23,6 +23,7 @@ from parallel_bot.delivery import (
     DeliveryUnconfirmed,
     NavigationDelivery,
     ReplacementUnresolved,
+    SendResolution,
 )
 
 CHAT = 101
@@ -53,9 +54,13 @@ class FakeTransport:
         self.send_reply = message(REPLACEMENT)
         self.send_started = asyncio.Event()
         self.release_send: asyncio.Event | None = None
+        self.before_edit: Callable[[EditMessageText], Awaitable[None]] | None = None
+        self.before_send: Callable[[SendMessage], Awaitable[None]] | None = None
 
     async def edit(self, request: EditMessageText, /) -> Message | bool:
         self.edits.append(request)
+        if self.before_edit is not None:
+            await self.before_edit(request)
         if self.edit_error is not None:
             raise self.edit_error(request)
         if request.message_id == ORIGINAL and self.rejected_original is not None:
@@ -70,6 +75,8 @@ class FakeTransport:
     async def send(self, request: SendMessage, /) -> Message:
         self.sends.append(request)
         self.send_started.set()
+        if self.before_send is not None:
+            await self.before_send(request)
         if self.release_send is not None:
             await self.release_send.wait()
         if self.send_error is not None:
@@ -253,6 +260,195 @@ def test_rate_limit_defers_updates_until_deadline_without_retrying(
 
     asyncio.run(scenario())
     assert not caplog.records
+
+
+class LateRetryAfter:
+    def __init__(self, *, evidence: str = "matching") -> None:
+        self.evidence = evidence
+        self.started = asyncio.Event()
+        self.cancelled = asyncio.Event()
+        self.release = asyncio.Event()
+        self.finished = asyncio.Event()
+
+    async def __call__[Response](self, request: TelegramMethod[Response]) -> None:
+        self.started.set()
+        try:
+            await self.release.wait()
+        except asyncio.CancelledError:
+            self.cancelled.set()
+            await self.release.wait()
+        try:
+            method = request.model_copy() if self.evidence == "wrong_request" else request
+            seconds = 0 if self.evidence == "zero_seconds" else 3
+            raise TelegramRetryAfter(method, SENSITIVE_SENTINEL, retry_after=seconds)
+        finally:
+            self.finished.set()
+
+
+@pytest.mark.parametrize("operation", ["edit", "initial", "replacement"])
+@pytest.mark.parametrize("interrupt", ["timeout", "cancelled"])
+def test_late_rate_limit_blocks_mutations_until_the_monotonic_deadline(
+    operation: str,
+    interrupt: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    now = 0
+    monkeypatch.setattr(delivery, "monotonic_ns", lambda: now)
+
+    async def scenario() -> None:
+        nonlocal now
+        fake = FakeTransport()
+        late = LateRetryAfter()
+        lookups: list[SendMessage] = []
+        if operation == "edit":
+            fake.before_edit = late
+        else:
+            fake.before_send = late
+        if operation == "replacement":
+            fake.rejected_original = NOT_FOUND
+
+        async def reconcile(request: SendMessage) -> SendResolution:
+            lookups.append(request)
+            return SendResolution.NOT_APPLIED
+
+        nav = NavigationDelivery(
+            fake,
+            chat_id=CHAT,
+            message_id=None if operation == "initial" else ORIGINAL,
+            reconcile_send=reconcile if operation == "replacement" else None,
+        )
+        expire = asyncio.Event()
+        deadline_signal = asyncio.create_task(expire.wait())
+
+        async def controlled_wait[T](
+            tasks: tuple[asyncio.Task[T], ...], *, timeout: float
+        ) -> tuple[set[asyncio.Task[T]], set[asyncio.Task[T]]]:
+            assert timeout == delivery.DEFAULT_TRANSPORT_TIMEOUT
+            await asyncio.wait((*tasks, deadline_signal), return_when=asyncio.FIRST_COMPLETED)
+            done = {task for task in tasks if task.done()}
+            return done, set(tasks) - done
+
+        try:
+            with monkeypatch.context() as clock:
+                clock.setattr(delivery, "wait", controlled_wait)
+                job = asyncio.create_task(nav.deliver(TEXT))
+                await late.started.wait()
+                if interrupt == "timeout":
+                    expire.set()
+                    with pytest.raises(DeliveryUnconfirmed):
+                        await job
+                else:
+                    job.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await job
+            await late.cancelled.wait()
+            assert nav.frame_uncertain
+            before = (len(fake.edits), len(fake.sends))
+            with pytest.raises(
+                DeliveryUnconfirmed if operation == "edit" else ReplacementUnresolved
+            ):
+                await nav.deliver(TEXT)
+            assert (len(fake.edits), len(fake.sends)) == before
+
+            now = 1_000_000_000
+            late.release.set()
+            await late.finished.wait()
+            fake.before_edit = fake.before_send = None
+
+            for check_time, seconds_left in ((1_250_000_000, 3), (3_999_999_999, 1)):
+                now = check_time
+                with pytest.raises(DeliveryRateLimited) as waiting:
+                    await nav.deliver(TEXT)
+                assert waiting.value.retry_after == seconds_left
+                assert SENSITIVE_SENTINEL not in str(waiting.value)
+                assert (len(fake.edits), len(fake.sends)) == before
+                assert not lookups
+
+            now = 4_000_000_000
+            expected = {
+                "edit": DeliveryResult(DeliveryStatus.EDITED, ORIGINAL),
+                "initial": DeliveryResult(DeliveryStatus.SENT, REPLACEMENT),
+                "replacement": DeliveryResult(DeliveryStatus.REPLACED, REPLACEMENT),
+            }
+            result = await nav.deliver(TEXT)
+            assert result == expected[operation]
+            assert not nav.frame_uncertain and not lookups
+            assert (len(fake.edits), len(fake.sends)) == (
+                before[0] + (operation != "initial"),
+                before[1] + (operation != "edit"),
+            )
+            assert (await nav.deliver(TEXT)).message_id == result.message_id
+            assert fake.edits[-1].message_id == result.message_id
+            assert len(fake.sends) == before[1] + (operation != "edit")
+        finally:
+            late.release.set()
+            deadline_signal.cancel()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("operation", ["edit", "initial", "replacement"])
+@pytest.mark.parametrize("evidence", ["wrong_request", "zero_seconds"])
+def test_invalid_late_rate_limit_is_not_proof_a_mutation_was_rejected(
+    operation: str, evidence: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(delivery, "monotonic_ns", lambda: 0)
+
+    async def scenario() -> None:
+        fake = FakeTransport()
+        late = LateRetryAfter(evidence=evidence)
+        outcome = SendResolution.UNKNOWN
+        lookups: list[SendMessage] = []
+        if operation == "edit":
+            fake.before_edit = late
+        else:
+            fake.before_send = late
+        if operation == "replacement":
+            fake.rejected_original = NOT_FOUND
+
+        async def reconcile(request: SendMessage) -> SendResolution:
+            lookups.append(request)
+            return outcome
+
+        nav = NavigationDelivery(
+            fake,
+            chat_id=CHAT,
+            message_id=None if operation == "initial" else ORIGINAL,
+            reconcile_send=reconcile,
+        )
+        job = asyncio.create_task(nav.deliver(TEXT))
+        try:
+            await late.started.wait()
+            job.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await job
+            await late.cancelled.wait()
+        finally:
+            late.release.set()
+        await late.finished.wait()
+        fake.before_edit = fake.before_send = None
+        assert nav.frame_uncertain
+
+        if operation == "edit":
+            assert await nav.deliver(TEXT) == DeliveryResult(DeliveryStatus.EDITED, ORIGINAL)
+            assert [request.message_id for request in fake.edits] == [ORIGINAL, ORIGINAL]
+            assert not fake.sends and not lookups
+            return
+
+        original = fake.sends[0]
+        for _ in range(2):
+            with pytest.raises(ReplacementUnresolved):
+                await nav.deliver(TEXT)
+            assert nav.frame_uncertain
+            assert len(fake.sends) == 1 and len(fake.edits) == (operation == "replacement")
+        assert len(lookups) == 2 and all(request is original for request in lookups)
+        outcome = SendResolution.NOT_APPLIED
+        assert (await nav.deliver(TEXT)).message_id == REPLACEMENT
+        assert len(fake.sends) == 2 and not nav.frame_uncertain
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
 
 
 @pytest.mark.parametrize(
