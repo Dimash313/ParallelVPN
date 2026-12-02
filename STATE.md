@@ -1,7 +1,7 @@
 # Project state
 
 Date: 2026-12-02
-Cycle: PARALLEL-SUBSCRIPTION-001-BUTTONS (Issue #28)
+Cycle: PARALLEL-SUBSCRIPTION-001-SYNC (Issue #28)
 Phase: G01, G03 and the scoped visual prototype integrated on main. P02 synthetic scenarios in review.
 
 ## Verified repository evidence
@@ -13,7 +13,8 @@ Phase: G01, G03 and the scoped visual prototype integrated on main. P02 syntheti
 - Synchronized with main `2fe817af23308e59d723c9df275f2b57c4cd866e`, the merge of [PR #16](https://github.com/Dimash313/ParallelVPN/pull/16). Its draft P-PAY contract and synthetic billing adapter registry are inherited from main.
 - The integration base `35dc3a931f92c3f2be0e420930c9cc9c63f76043` includes [PR #19](https://github.com/Dimash313/ParallelVPN/pull/19). The P-ID v0.2 candidate, disposable PostgreSQL safeguards and related tests match main.
 - [PR #6](https://github.com/Dimash313/ParallelVPN/pull/6) was squash-merged at `e73e176c394ab73e4f2f52734f992cec5a435666` after the [targeted integration PASS](https://github.com/Dimash313/ParallelVPN/issues/22#issuecomment-7323645384) at `7df6ccc031bb12a3f5a1d4e7537f59e22d430694`. The merge establishes scoped integration. Full G02 acceptance remains open.
-- [PR #25](https://github.com/Dimash313/ParallelVPN/pull/25) merged at `488fed9bff1ff85ef44bad0149f112475f8336d2`. PR #27 incorporates that main revision and inherits the P-ID v0.3 candidate and acceptance matrix.
+- [PR #25](https://github.com/Dimash313/ParallelVPN/pull/25) merged at `488fed9bff1ff85ef44bad0149f112475f8336d2`, adding the P-ID v0.3 candidate and acceptance matrix.
+- [PR #31](https://github.com/Dimash313/ParallelVPN/pull/31) merged at `c4279a3b79d584bf4030ec3a25d7d0ce1637bb28` on 2026-12-02 at 02:44 UTC. PR #27 inherits the P-ID v0.4 candidate, test plan and identity fixture tests from that main revision. The Mini App preview and shared visual packages match the button revision at `30a1b7ebe7feebe77228debe5a96d5c430da765a`. [Synchronization assignment](https://github.com/Dimash313/ParallelVPN/issues/28#issuecomment-7333111309)
 - [Ruleset #28473082](https://github.com/Dimash313/ParallelVPN/rules/28473082) was checked via GitHub API during synchronization. Active on the default branch. No bypass actors, deletion and force-push restrictions, linear history, squash-only PRs, and conversation resolution. GitHub Actions contexts **Engineering checks** and **Secret scan** are required. Strict up-to-date enforcement is false, and the required approving review count is zero. Exact-head re-review and founder authorization remain process gates.
 - The G01 and G03 technical verdicts record their same-account review limitation. GitHub merge events establish integration. Independent reviewer identity and separately recorded acceptance remain governance evidence to confirm.
 
