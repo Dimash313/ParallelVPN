@@ -1,8 +1,13 @@
 name: Visual
 
 on:
+  push:
+    paths:
+      - ".github/workflows/visual.yml"
   pull_request:
     paths:
+      - "apps/admin-preview/**"
+      - "apps/web-preview/**"
       - "design/preview/**"
       - "packages/branding/**"
       - "packages/motion/**"
@@ -13,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: visual-${{ github.event.pull_request.number }}
+  group: visual-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -25,12 +30,12 @@ jobs:
       run:
         working-directory: design/preview
     env:
-      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
       CAPTURE: "1"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ env.EXPECTED_HEAD }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -51,9 +56,15 @@ jobs:
           BASELINE_TREE="$RUNNER_TEMP/visual-baseline" EVIDENCE_DIR="$RUNNER_TEMP/visual-evidence" npm run benchmark
       - name: Record the five motion previews
         run: EVIDENCE_DIR="$RUNNER_TEMP/visual-evidence" npm run capture:motion
+      - name: Check the public site and cabinet in Chromium
+        working-directory: ${{ github.workspace }}
+        run: EVIDENCE_DIR="$RUNNER_TEMP/visual-evidence/web" node apps/web-preview/browser-check.mjs
+      - name: Check the admin preview in Chromium
+        working-directory: ${{ github.workspace }}
+        run: EVIDENCE_DIR="$RUNNER_TEMP/visual-evidence/admin" node apps/admin-preview/browser-check.mjs
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
-          name: visual-${{ github.event.pull_request.head.sha }}
+          name: visual-${{ env.EXPECTED_HEAD }}
           path: ${{ runner.temp }}/visual-evidence/
           if-no-files-found: error
           retention-days: 14
