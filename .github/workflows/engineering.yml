@@ -45,6 +45,10 @@ jobs:
         run: |
           uv pip install --no-deps --reinstall dist/parallelvpn_*.whl
           uv run --no-sync python scripts/smoke.py
+      - name: Run disposable Backend Core transaction tests
+        env:
+          PARALLEL_PG_BIN: /usr/lib/postgresql/16/bin
+        run: uv run --no-sync pytest -v tests/core_fixtures/transactions.py
 
   secrets:
     name: Secret scan
