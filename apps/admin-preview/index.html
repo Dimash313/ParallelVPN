@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru" data-theme="dark" data-motion="off">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080808">
+  <title>ParallelVPN Admin</title>
+  <link rel="icon" href="/packages/branding/symbol-white.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/packages/ui/ui.css">
+  <link rel="stylesheet" href="/packages/motion/motion.css">
+  <link rel="stylesheet" href="/design/preview/miniapp.css">
+  <link rel="stylesheet" href="/apps/admin-preview/admin.css">
+  <script type="module" src="/apps/admin-preview/app.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#main" data-label="skip">К содержанию</a>
+  <div class="workspace admin-workspace">
+    <aside class="rail admin-rail">
+      <div class="rail-brand"></div>
+      <nav class="tabs admin-nav"></nav>
+      <div class="rail-bottom"></div>
+    </aside>
+    <div class="stage">
+      <header class="topbar"></header>
+      <main id="main" tabindex="-1"></main>
+      <div class="announcement" role="status" aria-atomic="true"></div>
+      <footer class="stage-footer"></footer>
+    </div>
+  </div>
+</body>
+</html>
