@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { demo, createDemoSession } from './demo.mjs';
 import { languages, messageKeys, translate, formatDate, formatNumber } from './locale.mjs';
 import { createGeometry, loopMs } from '../../packages/motion/geometry.mjs';
-import { createFixtureSource, createResourceReader, lifecycle } from './data.mjs';
+import { createFixtureSource, createResourceReader, deviceOptions, lifecycle, quoteForSelection, subscriptionTerms } from './data.mjs';
 
 if (process.env.GITHUB_ACTIONS === 'true' && process.env.EXPECTED_HEAD) {
   const baseline = 'b0b38c2fb4bb31cb188f38ab1d09985c12ae3da4';
@@ -96,6 +96,25 @@ await assert.rejects(read('traffic', 'retry'));
 assert.equal((await read('traffic', 'retry', true)).state, 'ready');
 assert.equal(await adapter.mutate('promo', 'DEMO50', { signal: live.signal }), 'promoSuccess');
 assert.equal((await read('traffic', 'default')).value.limit, 170);
+const options = { signal: live.signal, selection: { days: 30, devices: 1 } };
+const defaultQuote = await adapter.read('quote', options);
+assert.deepEqual(defaultQuote.value, { selection: options.selection, price: null, trafficGb: null });
+assert.equal((await adapter.read('quote', { ...options, scenario: 'quoteSample' })).value.sample, true);
+for (const days of subscriptionTerms) {
+  for (const devices of deviceOptions) {
+    const selection = { days, devices };
+    const result = await adapter.read('quote', { ...options, selection });
+    assert.deepEqual(result.value.selection, selection);
+    assert.equal(result.value.trafficGb, null);
+  }
+}
+for (const selection of [{ days: 31, devices: 1 }, { days: 30, devices: 0 }, { days: 30, devices: 11 }]) {
+  await assert.rejects(adapter.read('quote', { ...options, selection }), RangeError);
+}
+assert.deepEqual(quoteForSelection(defaultQuote, { days: 90, devices: 1 }), { state: 'staleQuote' });
+const stale = await adapter.read('quote', { ...options, scenario: 'stale' });
+assert.deepEqual(quoteForSelection(stale, options.selection), { state: 'staleQuote' });
+
 const canceledRead = read('devices', 'default');
 live.abort();
 await assert.rejects(canceledRead, { name: 'AbortError' });
@@ -120,6 +139,18 @@ reader.cancel();
 pending[2].resolve({ state: 'ready', value: { items: [] } });
 await departed;
 assert.deepEqual(visible, [['traffic', { state: 'ready', value: { used: 0 } }]]);
+
+const olderQuote = reader.load(['quote'], { selection: { days: 30, devices: 1 } });
+await Promise.resolve();
+const latestQuote = reader.load(['quote'], { selection: { days: 360, devices: 10 } });
+await Promise.resolve();
+pending[4].resolve({ state: 'ready', value: { selection: { days: 360, devices: 10 }, price: null } });
+await latestQuote;
+pending[3].resolve({ state: 'ready', value: defaultQuote.value });
+await olderQuote;
+assert.equal(pending[3].signal.aborted, true);
+assert.equal(visible.filter(([key]) => key === 'quote').length, 1);
+assert.deepEqual(visible.at(-1)[1].value.selection, { days: 360, devices: 10 });
 
 const branding = new URL('../../packages/branding/', import.meta.url);
 const checksums = readFileSync(new URL('SHA256SUMS', branding), 'utf8').trim().split('\n');

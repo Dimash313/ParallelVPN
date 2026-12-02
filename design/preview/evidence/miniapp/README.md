@@ -1,8 +1,10 @@
-# PARALLEL-MINIAPP-001 evidence
+# Mini App evidence
 
-[Issue #24](https://github.com/Dimash313/ParallelVPN/issues/24) advances the
-P02 Mini App preview from main `e73e176c394ab73e4f2f52734f992cec5a435666`.
-The PR lists the submitted HEAD and exact-HEAD CI.
+PARALLEL-SUBSCRIPTION-001 updates the P02 Mini App on main
+`488fed9bff1ff85ef44bad0149f112475f8336d2`.
+[Mini App scope](https://github.com/Dimash313/ParallelVPN/issues/24) ·
+[Subscription assignment](https://github.com/Dimash313/ParallelVPN/issues/28) ·
+[Draft PR and CI](https://github.com/Dimash313/ParallelVPN/pull/27)
 
 ## Screens from Chromium
 
@@ -11,7 +13,8 @@ The PR lists the submitted HEAD and exact-HEAD CI.
 | Russian overview | [Dark](dark-overview-ru.png) |
 | Subscription details | [Dark, EN](dark-subscription-en.png) |
 | Unknown data | [Dark, EN](dark-unknown-en.png) |
-| Plan examples | [Dark, EN](dark-plans-en.png) |
+| Subscription builder with unconfigured terms | [Dark, EN](dark-subscription-builder-en.png) · [Light, AR and RTL](light-subscription-builder-ar.png) |
+| Labeled developer quote | [Dark, EN](dark-subscription-quote-sample-en.png) |
 | Payment history | [Light, AR and RTL](light-payments-ar.png) |
 | Registered devices | [Dark, AR and RTL](rtl-devices-ar.png) |
 
@@ -24,14 +27,14 @@ npm --prefix design/preview run check
 CAPTURE=1 EVIDENCE_DIR=/tmp/parallel-miniapp-evidence npm --prefix design/preview test
 ```
 
-The fixture checks verify supplied statuses, cancellation and out-of-order
-responses. The browser suite checks navigation and focus, zero and unknown
-values, stale and unavailable data, error and retry, empty and ready
-views, plan and payment fixtures, local device and promo changes, and
-unchanged referral and preference flows. It covers themes, RTL, 320 px,
-simulated 200% root text and reduced motion. The prototype makes no data
-requests.
+The fixture checks cover all 40 selections, unconfigured and labeled sample
+values, cancellation, and stale, mismatched and out-of-order quotes. The
+browser suite checks the developer opt-in, changes to the selected term and
+device slots, immediate removal of the previous quote, retry, navigation
+and focus, zero and unknown values, payment history, device and promo
+changes, referrals and preferences. It covers themes, RTL, 320 px,
+simulated 200% root text and reduced motion.
 
-Physical Telegram WebView and accessibility sign-off remain open. The
-preview uses fictional credits and local fixtures. Backend contracts and
-full G02 acceptance remain pending.
+The standard preview shows unconfigured cost and traffic allowance. The
+developer sample uses local fixtures. Physical Telegram WebView and manual
+accessibility review, Backend contracts and full G02 acceptance are pending.

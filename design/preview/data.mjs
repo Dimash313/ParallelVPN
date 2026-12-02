@@ -1,7 +1,7 @@
 import { createDemoSession, demo } from './demo.mjs';
 
 export const lifecycle = ['pending', 'active', 'expired', 'exhausted', 'suspended', 'revoked'];
-export const scenarios = ['default', 'zero', 'empty', 'unknown', 'stale', 'unavailable', 'retry',
+export const scenarios = ['default', 'zero', 'empty', 'unknown', 'stale', 'unavailable', 'retry', 'quoteSample',
   ...lifecycle.filter(state => state !== 'active')];
 
 const quota = {
@@ -12,15 +12,33 @@ const quota = {
   exhausted: { used: 120, limit: 120, remaining: 0, sampledAt: '2026-12-01' },
 };
 
-const plans = [
-  { id: 'parallel-standard', name: 'Parallel Standard', period: 'periodMonth', quota: 60, devices: 2, credits: 10 },
-  { id: 'parallel-plus', name: 'Parallel Plus', period: 'periodMonth', quota: 120, devices: 5, credits: 20 },
-  { id: 'parallel-extended', name: 'Parallel Extended', period: 'periodQuarter', quota: 250, devices: 8, credits: 45 },
-];
+export const subscriptionTerms = Object.freeze([30, 90, 180, 360]);
+export const deviceOptions = Object.freeze(Array.from({ length: 10 }, (_, i) => i + 1));
+
+export function validSelection(selection) {
+  return subscriptionTerms.includes(selection?.days) && deviceOptions.includes(selection?.devices);
+}
+
+export function quoteForSelection(result, selection) {
+  const quoted = result.value?.selection;
+  if (result.state === 'stale' || (result.state === 'ready' &&
+      (quoted?.days !== selection.days || quoted?.devices !== selection.devices))) {
+    return { state: 'staleQuote' };
+  }
+  return result;
+}
+
+// Isolated display samples for the development scenario. Missing pairs have
+// no configured amounts or allowance. Values are never calculated from a term.
+const quoteSamples = {
+  '30/1': { price: { amount: 12.34, currency: 'USD' }, trafficGb: 37 },
+  '90/3': { price: { amount: 56.78, currency: 'USD' }, trafficGb: 123 },
+};
+
 const payments = [
-  { id: 'DEMO-PAY-006', plan: 'Parallel Plus', date: '2026-11-28', credits: 20, status: 'paymentCompleted' },
-  { id: 'DEMO-PAY-005', plan: 'Parallel Plus', date: '2026-11-27', credits: 20, status: 'paymentFailed' },
-  { id: 'DEMO-PAY-004', plan: 'Parallel Standard', date: '2026-10-28', credits: 10, status: 'paymentRefunded' },
+  { id: 'DEMO-PAY-006', date: '2026-11-28', status: 'paymentCompleted' },
+  { id: 'DEMO-PAY-005', date: '2026-11-27', status: 'paymentFailed' },
+  { id: 'DEMO-PAY-004', date: '2026-10-28', status: 'paymentRefunded' },
 ];
 
 function pause(delay, signal) {
@@ -56,7 +74,7 @@ export function createFixtureSource({ delay = 180 } = {}) {
         const status = lifecycle.includes(scenario) ? scenario : 'active';
         const value = {
           status,
-          name: 'Parallel Plus',
+          name: 'ParallelVPN',
           startedAt: status === 'pending' ? null : status === 'expired' ? '2026-10-28' : '2026-11-28',
           until: status === 'pending' ? null : status === 'expired' ? '2026-11-27' : demo.until,
         };
@@ -73,17 +91,28 @@ export function createFixtureSource({ delay = 180 } = {}) {
         if (scenario === 'stale') return { state: 'stale', value, asOf: '2026-11-30' };
         return { state: value.items.length ? 'ready' : 'empty', value };
       }
-      case 'plans': return ready(plans);
       case 'payments': return ready(payments);
       default: throw new Error('Unknown preview resource');
     }
   }
 
   return {
-    async read(resource, { scenario = 'default', retry = false, signal }) {
+    async read(resource, { scenario = 'default', retry = false, signal, selection }) {
       await pause(delay, signal);
       signal.throwIfAborted();
       if (scenario === 'retry' && !retry) throw new Error('Sample read failure');
+      if (resource === 'quote') {
+        if (!validSelection(selection)) throw new RangeError('Unsupported subscription selection');
+        if (scenario === 'unavailable') return { state: 'unavailable' };
+        const value = { selection: { ...selection }, price: null, trafficGb: null };
+        if (scenario === 'stale' && !retry) {
+          return { state: 'stale', value: structuredClone({
+            ...value, ...quoteSamples['30/1'], selection: { days: 30, devices: 1 }, sample: true,
+          }) };
+        }
+        const sample = scenario === 'quoteSample' && quoteSamples[`${selection.days}/${selection.devices}`];
+        return ready(sample ? structuredClone({ ...value, ...sample, sample: true }) : value);
+      }
       return structuredClone(readFixture(resource, scenario));
     },
     async mutate(action, payload, { scenario = 'default', signal }) {

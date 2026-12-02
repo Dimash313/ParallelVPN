@@ -1,7 +1,8 @@
-# ParallelVPN Mini App · PARALLEL-MINIAPP-001
+# ParallelVPN Mini App · P02 and subscription builder
 
 P02 synthetic user scenarios for [Issue #24](https://github.com/Dimash313/ParallelVPN/issues/24),
-based on the visual prototype integrated in [PR #6](https://github.com/Dimash313/ParallelVPN/pull/6).
+with the configurable subscription direction from
+[Issue #28](https://github.com/Dimash313/ParallelVPN/issues/28).
 
 ## Run the prototype
 
@@ -23,18 +24,35 @@ LAN mode binds all IPv4 interfaces for a temporary development session.
 The interface requires no runtime packages. All application data is synthetic.
 The preview server provides a static development surface with no authentication.
 
-- **Overview** shows the supplied subscription status, usage snapshot and registered devices. Open the detail screens for subscription dates, traffic allowance, plan examples and payment history.
+- **Overview** shows the supplied subscription status, usage snapshot and registered devices. Open the detail screens for subscription dates, traffic allowance, the subscription builder and payment history.
 - **Devices** adds or removes synthetic registrations from five demo slots.
 - **Bonuses** shows a personal example invitation link and a separate form to apply `DEMO50` once per session.
 - **Help** explains the demo subscription, devices, usage and connection scope.
-- **Profile** provides language, appearance and ambient motion controls, plus a session-only demo scenario selector.
+- **Profile** provides language, appearance and ambient motion controls.
 
-Plans and payment history are read-only examples in fictional credits. Use the
-scenario selector to explore loading, missing or stale data, unavailable data,
-an error with recovery, and the supplied subscription statuses. For
-**Read error and recovery**, open an affected screen, then use **Retry**.
-**Zero traffic used** shows a measured zero. **Unknown data** shows that
-the value is unavailable and hides the meter.
+**Configure subscription** offers 30, 90, 180 and 360 days and 1–10 device
+slots. Each change updates the selected parameters and requests a display
+quote. The regular fixture displays **Not configured** for cost and traffic
+allowance until values are supplied. Preview choices reset on reload.
+Payment history shows synthetic statuses, dates and reference IDs with
+the amounts marked unknown.
+
+### Development scenarios
+
+Launch the local preview with the explicit flag, then open the development
+entry. The scenario selector appears in Profile for that entry.
+
+```sh
+npm --prefix design/preview run dev -- --dev-scenarios
+```
+
+<http://127.0.0.1:3000/design/preview/?mode=development>
+
+**Sample quote display** supplies labeled synthetic test values for
+30 days with one device and 90 days with three devices. The other pairs
+remain unconfigured. **Stale snapshot** and **Read error and recovery**
+exercise quote rejection and retry. The existing traffic, device and
+subscription cases are also available from this selector.
 
 The invitation URL uses the reserved `example.invalid` domain and stays
 selectable as text. Share uses the native share sheet when supported, with
@@ -56,11 +74,16 @@ with isolated LTR identifiers.
 The UI composes it with `createResourceReader()`. An alternative adapter
 can supply the same display-shaped methods:
 
-- `read(resource, { scenario, retry, signal })` asynchronously returns
+- `read(resource, { scenario, retry, signal, selection })` asynchronously returns
   `{ state, value?, asOf? }`. The resources are `subscription`,
-  `traffic`, `devices`, `plans` and `payments`. The supplied states
+  `traffic`, `devices`, `quote` and `payments`. The supplied states
   are `ready`, `empty`, `unknown`, `stale` and `unavailable`.
   A rejected read becomes `error`. The UI supplies `loading`.
+- The `quote` resource echoes `selection: { days, devices }` with
+  `price` as `{ amount, currency }` or `null` and `trafficGb` as a
+  number or `null`. A stale response or one for different parameters
+  is discarded. The fixture provides display values through exact
+  lookup for the two test pairs.
 - `mutate(action, payload, { scenario, signal })` supports
   `add` with a device kind, `remove` with a fixture device ID and
   `promo` with a sample code. These actions affect only the local session.

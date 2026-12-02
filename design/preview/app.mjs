@@ -1,21 +1,25 @@
 import { icon } from '../../packages/ui/icons.mjs';
 import { mountGeometry } from '../../packages/motion/geometry.mjs';
-import { languages, languageCodes, translate, formatDate, formatNumber } from './locale.mjs';
+import { languages, languageCodes, translate, formatDate, formatNumber, formatMoney } from './locale.mjs';
 import { demo, kinds } from './demo.mjs';
-import { createFixtureSource, createResourceReader, lifecycle, scenarios } from './data.mjs';
+import {
+  createFixtureSource, createResourceReader, deviceOptions, lifecycle, quoteForSelection,
+  scenarios, subscriptionTerms, validSelection,
+} from './data.mjs';
 import { capitalize, createRecords, resourceMessages } from './records.mjs';
 import { themes, getPreferences, savePreferences, themeFor, motionState, watchAppearance } from './preferences.mjs';
 
 const tabs = ['home', 'devices', 'bonuses', 'help', 'profile'];
 const subpages = { subscription: 'subscriptionDetails', traffic: 'trafficDetails', plans: 'plans', payments: 'payments' };
 const resources = { home: ['subscription', 'traffic', 'devices'], devices: ['devices'],
-  subscription: ['subscription'], traffic: ['traffic'], plans: ['plans'], payments: ['payments'] };
+  subscription: ['subscription'], traffic: ['traffic'], plans: ['quote'], payments: ['payments'] };
 const widgets = {
   subscription: 'subscription', subscriptionDetail: 'subscription', traffic: 'traffic', trafficDetail: 'traffic',
   addDevice: 'devices', deviceMetric: 'devices', deviceSummary: 'devices', deviceList: 'devices',
-  planList: 'plans', paymentList: 'payments',
+  quoteSummary: 'quote', paymentList: 'payments',
 };
 const root = document.documentElement;
+const development = root.dataset.preview === 'development';
 const main = document.querySelector('main');
 const tabList = document.querySelector('.tabs');
 const dialog = document.querySelector('dialog');
@@ -27,6 +31,7 @@ const availableData = new Map();
 const loading = Object.freeze({ state: 'loading' });
 const announcement = document.querySelector('#data-announcement');
 let scenario = 'default';
+let selection = { days: subscriptionTerms[0], devices: deviceOptions[0] };
 let retry = false;
 let operation;
 const reader = createResourceReader(source, receiveRecord);
@@ -39,7 +44,7 @@ const t = (key, values) => translate(prefs.language, key, values);
 const number = value => formatNumber(prefs.language, value);
 const date = (value, long) => formatDate(prefs.language, value, long);
 const knownCode = value => `<bdi dir="ltr">${value}</bdi>`;
-const records = createRecords(t, number, date);
+const records = createRecords(t, number, date, (amount, currency) => formatMoney(prefs.language, amount, currency));
 const selectedTab = () => Object.hasOwn(subpages, current) ? 'home' : current;
 const pageTitle = () => subpages[current] || current;
 const widget = name => `<div data-widget="${name}" tabindex="-1"></div>`;
@@ -99,7 +104,26 @@ function traffic() {
 }
 
 function plans() {
-  return widget('planList');
+  return `<div class="subscription-builder">
+    <section class="card section-card builder-options" aria-label="${t('quoteOptions')}">
+      <fieldset>
+        <legend>${t('quoteTerm')}</legend>
+        <div class="segments" id="quote-terms">${subscriptionTerms.map(days => `<label>
+          <input type="radio" name="quote-term" value="${days}" ${selection.days === days ? 'checked' : ''}>
+          <span>${t('quoteDays', { value: number(days) })}</span></label>`).join('')}</div>
+      </fieldset>
+      <div class="builder-devices">
+        <label for="quote-devices">${t('planDeviceSlots')}</label>
+        <div class="field-select"><select id="quote-devices">
+          ${deviceOptions.map(devices => `<option value="${devices}" ${selection.devices === devices ? 'selected' : ''}>${number(devices)}</option>`).join('')}
+        </select>${icon('chevron')}</div>
+      </div>
+    </section>
+    <section class="card section-card builder-quote" aria-labelledby="quote-heading">
+      <h2 id="quote-heading">${t('quoteSummary')}</h2>
+      ${widget('quoteSummary')}
+    </section>
+  </div>`;
 }
 
 function payments() {
@@ -166,14 +190,14 @@ function profile() {
       <span class="switch"><input id="motion-switch" data-pref="motion" type="checkbox" role="switch" aria-describedby="motion-hint" ${prefs.motion ? 'checked' : ''}><span></span></span>
     </div>
   </section>
-  <section class="card section-card demo-switch" aria-labelledby="demo-scenario-title">
+  ${development ? `<section class="card section-card demo-switch" aria-labelledby="demo-scenario-title">
     <h2 id="demo-scenario-title"><label for="demo-scenario">${t('demoScenario')}</label></h2>
     <p id="scenario-hint">${t('sampleScenarioHint')}</p>
     <div class="field-select"><select id="demo-scenario" aria-describedby="scenario-hint">
       ${scenarios.map(value => `<option value="${value}" ${value === scenario ? 'selected' : ''}>
         ${t((lifecycle.includes(value) ? 'status' : 'sample') + capitalize(value))}</option>`).join('')}
     </select>${icon('chevron')}</div>
-  </section>`;
+  </section>` : ''}`;
 }
 
 const screens = { home: overview, devices, bonuses, help, profile, subscription, traffic, plans, payments };
@@ -185,11 +209,12 @@ function paintRecords(resource) {
     if (resource && key !== resource) continue;
     const result = availableData.get(key) ?? loading;
     node.setAttribute('aria-busy', String(result.state === 'loading'));
-    node.innerHTML = records[name](result);
+    node.innerHTML = name === 'quoteSummary' ? records.quoteSummary(result, selection) : records[name](result);
   }
 }
 
-function receiveRecord(resource, result) {
+function receiveRecord(resource, incoming) {
+  const result = resource === 'quote' ? quoteForSelection(incoming, selection) : incoming;
   availableData.set(resource, result);
   paintRecords(resource);
   const keys = resources[current] ?? [];
@@ -210,7 +235,7 @@ function loadRecords() {
   announcement.textContent = keys.length ? t('dataLoading') : '';
   for (const key of keys) availableData.set(key, loading);
   paintRecords();
-  if (keys.length) reader.load(keys, { scenario, retry });
+  if (keys.length) reader.load(keys, { scenario, retry, selection });
 }
 
 function cancelOperation() {
@@ -487,7 +512,16 @@ document.addEventListener('input', event => {
 
 document.addEventListener('change', event => {
   const control = event.target;
-  if (control.id === 'demo-scenario' && scenarios.includes(control.value)) {
+  if (current === 'plans' && (control.name === 'quote-term' || control.id === 'quote-devices')) {
+    const next = control.name === 'quote-term'
+      ? { ...selection, days: Number(control.value) } : { ...selection, devices: Number(control.value) };
+    if (validSelection(next)) {
+      selection = next;
+      loadRecords();
+    }
+    return;
+  }
+  if (development && control.id === 'demo-scenario' && scenarios.includes(control.value)) {
     scenario = control.value;
     retry = false;
     cancelOperation();

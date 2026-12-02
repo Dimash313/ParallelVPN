@@ -21,12 +21,23 @@
 }
 .record-facts dt { font-size: .875rem; line-height: 1.35; }
 .record-facts dd { margin: .15rem 0 0; line-height: 1.35; overflow-wrap: anywhere; }
-.sample-plans {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-  gap: .8rem; list-style: none; padding: 0; margin: 0;
+.subscription-builder {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  gap: 1rem; align-items: start;
 }
-.sample-plans .record-facts { grid-template-columns: minmax(0, 1fr); }
-.record-price { margin-block-start: .5rem; font-size: 1.35rem; font-weight: 650; }
+.builder-options fieldset { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.builder-options legend, .builder-devices label { font-weight: 650; }
+.builder-options legend { padding: 0; margin-block-end: .7rem; }
+.builder-devices { margin-block-start: 1.5rem; }
+.builder-devices .field-select { margin-block-start: .6rem; }
+.quote-summary { margin: .55rem 0 0; }
+.quote-summary > div {
+  display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap;
+  gap: .25rem 1rem; border-block-end: 1px solid var(--line); padding-block: .65rem;
+}
+.quote-summary dt, .quote-note { color: var(--muted); }
+.quote-summary dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.quote-note { margin-block-start: .7rem; font-size: .875rem; line-height: 1.45; }
 .payment-list .item-row { flex-wrap: wrap; }
 .payment-list code { unicode-bidi: isolate; overflow-wrap: anywhere; }
 .payment-value { display: grid; gap: .15rem; min-inline-size: 0; }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { languages, translate } from './locale.mjs';
+import { languages, translate, formatMoney } from './locale.mjs';
 import { demo } from './demo.mjs';
 import { artifactDirectory, launchPinnedBrowser, report, verifyCiHead } from './browser-tools.mjs';
 import { measureArtContrast } from './contrast-check.mjs';
@@ -12,7 +12,7 @@ const commit = verifyCiHead();
 const require = createRequire(import.meta.url);
 const axeSource = require.resolve('axe-core/axe.min.js');
 const browser = await launchPinnedBrowser();
-const server = await startPreview({ port: 0 });
+const server = await startPreview({ port: 0, development: true });
 const base = previewUrl(server);
 assert.equal(server.address().address, '127.0.0.1');
 const tabs = ['home', 'devices', 'bonuses', 'help', 'profile'];
@@ -24,7 +24,7 @@ const issues = [];
 const appOrigin = new URL(base).origin;
 const msg = (lang, key) => translate(lang, key);
 
-async function pageAt(options, init) {
+async function pageAt(options, init, url = base) {
   const context = await browser.newContext(options);
   const page = await context.newPage();
   if (init) await page.addInitScript(init);
@@ -67,7 +67,7 @@ async function pageAt(options, init) {
     if (new URL(request.url()).origin !== appOrigin) issues.push('Unexpected request: ' + request.url());
     if (['fetch', 'xhr'].includes(request.resourceType())) issues.push('Unexpected data request: ' + request.url());
   });
-  const res = await page.goto(base, { waitUntil: 'load' });
+  const res = await page.goto(url, { waitUntil: 'load' });
   assert.equal(res.status(), 200);
   await page.getByRole('heading', { level: 1 }).waitFor();
   await waitForRecords(page);
@@ -149,19 +149,79 @@ async function checkDataScenarios(page) {
   await activate(page, 'payments');
   await state('paymentList', 'empty').waitFor();
   await activate(page, 'plans');
-  await state('planList', 'empty').waitFor();
+  assert.equal(await page.locator('[data-quote-price]').textContent(), msg('en', 'quoteUnconfigured'));
 
   for (const status of ['pending', 'expired', 'exhausted', 'suspended', 'revoked']) {
     await choose(status, 'subscription');
     assert.equal(await page.locator('[data-lifecycle]').getAttribute('data-lifecycle'), status);
   }
   await choose('default', 'plans');
-  assert.equal(await page.locator('.sample-plans > li').count(), 3);
-  assert.equal(await page.locator('.sample-plans button, .sample-plans a').count(), 0);
-  await screenshot(page, 'dark-plans-en');
+  const termValues = page.locator('#quote-terms input');
+  const deviceValues = page.locator('#quote-devices option');
+  const price = page.locator('[data-quote-price]');
+  const traffic = page.locator('[data-quote-traffic]');
+  const termState = page.locator('[data-quote-term]');
+  const deviceState = page.locator('[data-quote-devices]');
+  const summary = page.locator('[data-quote-state]');
+  assert.deepEqual(await termValues.evaluateAll(nodes => nodes.map(node => node.value)), ['30', '90', '180', '360']);
+  assert.deepEqual(await deviceValues.evaluateAll(nodes => nodes.map(node => Number(node.value))),
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(await price.textContent(), msg('en', 'quoteUnconfigured'));
+  assert.equal(await traffic.textContent(), msg('en', 'quoteUnconfigured'));
+  assert.equal(await page.locator('.subscription-builder button, .subscription-builder a').count(), 0);
+  await screenshot(page, 'dark-subscription-builder-en');
+
+  await choose('quoteSample', 'plans');
+  assert.equal(await price.textContent(), formatMoney('en', 12.34, 'USD'));
+  const loadingPair = await page.locator('#quote-terms input[value="90"]').evaluate(input => {
+    input.click();
+    const devices = document.querySelector('#quote-devices');
+    devices.value = '3';
+    devices.dispatchEvent(new Event('change', { bubbles: true }));
+    return {
+      state: document.querySelector('[data-quote-state]').dataset.quoteState,
+      price: document.querySelector('[data-quote-price]').textContent,
+    };
+  });
+  assert.deepEqual(loadingPair, { state: 'loading', price: '—' });
+  await waitForRecords(page);
+  assert.equal(await termState.textContent(), '90 days');
+  assert.equal(await deviceState.textContent(), '3');
+  assert.equal(await traffic.textContent(), '123 GB');
+  assert.equal(await price.textContent(), formatMoney('en', 56.78, 'USD'));
+  await page.locator('[data-quote-sample]').waitFor();
+  await screenshot(page, 'dark-subscription-quote-sample-en');
+
+  await page.locator('#quote-terms input[value="180"]').check();
+  await page.locator('#quote-terms input[value="360"]').check();
+  await page.locator('#quote-devices').selectOption('10');
+  await waitForRecords(page);
+  assert.equal(await termState.textContent(), '360 days');
+  assert.equal(await deviceState.textContent(), '10');
+  assert.equal(await price.textContent(), msg('en', 'quoteUnconfigured'));
+  assert.equal(await page.locator('[data-quote-sample]').count(), 0);
+
+  await choose('stale', 'plans');
+  assert.equal(await summary.getAttribute('data-quote-state'), 'staleQuote');
+  assert.equal(await price.textContent(), '—');
+  assert.equal(await traffic.textContent(), '—');
+  await state('quoteSummary', 'staleQuote').getByRole('button').click();
+  await waitForRecords(page);
+  assert.equal(await price.textContent(), msg('en', 'quoteUnconfigured'));
+  await choose('retry', 'plans');
+  await state('quoteSummary', 'error').getByRole('button').click();
+  await waitForRecords(page);
+  assert.equal(await deviceState.textContent(), '10');
+  assert.equal(await price.textContent(), msg('en', 'quoteUnconfigured'));
+  await activate(page, 'devices');
+  assert.equal(await page.locator('.item-row').count(), 2);
+  assert.match(await page.locator('[data-widget="deviceSummary"] .metric-value').textContent(), /5 slots/);
+
+  await choose('default', 'plans');
   await page.locator('#top-theme').selectOption('light');
   await page.locator('#top-language').selectOption('ar');
   await page.setViewportSize({ width: 390, height: 844 });
+  await screenshot(page, 'light-subscription-builder-ar');
   await activate(page, 'payments');
   assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
   assert.equal(await page.locator('.payment-list li').count(), 3);
@@ -381,6 +441,7 @@ try {
   assert.equal(await desktop.locator('h1').textContent(), msg('ru', 'home'));
 
   await activate(desktop, 'profile');
+  assert.equal(await desktop.locator('#demo-scenario').count(), 0);
   await desktop.locator('#profile-language').selectOption('ar');
   assert.equal(await desktop.locator('html').getAttribute('dir'), 'rtl');
   assert.equal(await desktop.locator('code').getAttribute('dir'), 'ltr');
@@ -518,7 +579,16 @@ try {
   assert.ok(await brokenWorker.locator('.geometry').evaluate(node => window.canvasDraws.has(node)));
   await brokenWorker.context().close();
 
-  const dataPage = await pageAt({ locale: 'en-GB', viewport: wide, reducedMotion: 'reduce' });
+  const customerServer = await startPreview({ port: 0 });
+  try {
+    const customer = await fetch(previewUrl(customerServer) + '?mode=development');
+    assert.equal(customer.status, 200);
+    assert.ok(!(await customer.text()).includes('data-preview="development"'));
+  } finally {
+    customerServer.close();
+  }
+  const dataPage = await pageAt({ locale: 'en-GB', viewport: wide, reducedMotion: 'reduce' }, undefined,
+    base + '?mode=development');
   await checkDataScenarios(dataPage);
   await dataPage.context().close();
 
@@ -576,7 +646,7 @@ try {
     node: process.version,
     layouts, referralLayouts, darkContrast, lightContrast, artworkContrast,
     accessibility: { scans: accessibilityScans, violations: 0, manualReview: [...incompleteRules].sort() },
-    functionality: 'PASS: supplied subscription, traffic, devices, plans and payment states, zero versus unknown, retry, routes and Back, keyboard and skip link, dialog focus and device lifecycle, promo/Pulse, invitation link, native-share mock, and clipboard/manual fallbacks, FAQ, saved settings, RTL, Auto, worker and fallback frames and reduced motion; simulated visibility/battery and offscreen pause',
+    functionality: 'PASS: supplied subscription, traffic, devices and payment states, configurable quotes and stale quote rejection, developer-only scenarios, zero versus unknown, retry, routes and Back, keyboard and skip link, dialog focus and device lifecycle, promo/Pulse, invitation link, native-share mock, and clipboard/manual fallbacks, FAQ, saved settings, RTL, Auto, worker and fallback frames and reduced motion; simulated visibility/battery and offscreen pause',
   });
 } finally {
   await browser.close();

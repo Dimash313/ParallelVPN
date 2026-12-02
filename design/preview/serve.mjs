@@ -14,10 +14,10 @@ const types = {
 };
 const publicFiles = /^\/(?:design\/preview\/(?:index\.html|app\.mjs|locale\.mjs|demo\.mjs|preferences\.mjs|data\.mjs|records\.mjs|miniapp\.css)|packages\/(?:ui|motion|branding)\/[a-z0-9.-]+)$/;
 
-export async function startPreview({ port = 3000, lan = false, source = defaultRoot } = {}) {
+export async function startPreview({ port = 3000, lan = false, development = false, source = defaultRoot } = {}) {
   const root = resolve(source);
   const server = createServer(async (request, response) => {
-    const { pathname } = new URL(request.url, 'http://localhost');
+    const { pathname, searchParams } = new URL(request.url, 'http://localhost');
     if (pathname === '/' || pathname === '/design/preview') {
       response.writeHead(302, { Location: '/design/preview/' }).end();
       return;
@@ -34,7 +34,10 @@ export async function startPreview({ port = 3000, lan = false, source = defaultR
       return;
     }
     try {
-      const content = await readFile(file);
+      let content = await readFile(file);
+      if (development && path === '/design/preview/index.html' && searchParams.get('mode') === 'development') {
+        content = Buffer.from(content.toString('utf8').replace('<html ', '<html data-preview="development" '));
+      }
       response.setHeader('Content-Length', content.length);
       response.writeHead(200, { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff' });
       response.end(content);
@@ -54,9 +57,12 @@ export function previewUrl(server) {
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const flags = process.argv.slice(2);
-  if (flags.length && (flags.length !== 1 || flags[0] !== '--lan')) {
-    throw new Error('Usage: node serve.mjs [--lan]');
+  if (flags.some(flag => !['--lan', '--dev-scenarios'].includes(flag))) {
+    throw new Error('Usage: node serve.mjs [--lan] [--dev-scenarios]');
   }
-  const server = await startPreview({ lan: flags.length > 0, port: Number(process.env.PORT || 3000) });
+  const server = await startPreview({
+    lan: flags.includes('--lan'), development: flags.includes('--dev-scenarios'),
+    port: Number(process.env.PORT || 3000),
+  });
   console.log(`Development preview: ${previewUrl(server)} (bound to ${server.address().address})`);
 }
