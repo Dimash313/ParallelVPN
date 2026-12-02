@@ -1,0 +1,57 @@
+.route-links, .hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .65rem 1rem;
+}
+.hero-actions:not(:empty) { margin-block-start: 1.25rem; }
+.hero-actions [data-widget]:empty { display: none; }
+.hero-actions .button { margin: 0; }
+.route-links.card { margin-block-start: 1rem; padding: .85rem 1.1rem; }
+.route-links a, .hero-actions > a { display: inline-flex; align-items: center; min-block-size: 44px; }
+.metric > .text-link { display: inline-flex; align-items: center; min-block-size: 44px; margin-block-start: .15rem; }
+.route-back { display: inline-flex; align-items: center; min-block-size: 44px; margin-block-end: .35rem; }
+.data-message { display: grid; gap: .55rem; justify-items: start; margin-block-start: .65rem; }
+.data-message p, .record-facts dt, .payment-value span { color: var(--muted); }
+.data-message .button { margin: 0; }
+.sub-copy [data-widget] > .button { margin-block-start: 1.1rem; }
+.record-facts {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: .65rem 1.2rem; margin-block: 1rem .35rem;
+}
+.record-facts dt { font-size: .875rem; line-height: 1.35; }
+.record-facts dd { margin: .15rem 0 0; line-height: 1.35; overflow-wrap: anywhere; }
+.subscription-builder {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  gap: 1rem; align-items: start;
+}
+.builder-options fieldset { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.builder-options legend { font-weight: 650; padding: 0; margin-block-end: .7rem; }
+.builder-options .builder-devices { margin-block-start: 1.5rem; }
+.builder-devices .segments {
+  display: grid;
+  /* Fit up to five columns, with room for reflow at larger text sizes. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 2.75rem), 1fr));
+  max-inline-size: 17.5rem;
+}
+.builder-devices .segments span { justify-content: center; padding-inline: .35rem; }
+.quote-summary { margin: .55rem 0 0; }
+.quote-summary > div {
+  display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap;
+  gap: .25rem 1rem; border-block-end: 1px solid var(--line); padding-block: .65rem;
+}
+.quote-summary dt, .quote-note { color: var(--muted); }
+.quote-summary dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.quote-note { margin-block-start: .7rem; font-size: .875rem; line-height: 1.45; }
+.payment-list .item-row { flex-wrap: wrap; }
+.payment-list code { unicode-bidi: isolate; overflow-wrap: anywhere; }
+.payment-value { display: grid; gap: .15rem; min-inline-size: 0; }
+.payment-value span { font-size: .875rem; }
+.demo-switch { margin-block-start: 1rem; }
+.demo-switch .field-select { margin-block-start: .55rem; }
+[data-widget]:empty { display: none; }
+
+.data-announcement {
+  position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}

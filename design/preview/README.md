@@ -1,7 +1,8 @@
-# ParallelVPN Mini App · PARALLEL-VISUAL-002
+# ParallelVPN Mini App · P02 and subscription builder
 
-G02 visual prototype for [Issue #4](https://github.com/Dimash313/ParallelVPN/issues/4)
-and the [CTO revision](https://github.com/Dimash313/ParallelVPN/issues/4#issuecomment-7321773402).
+P02 synthetic user scenarios for [Issue #24](https://github.com/Dimash313/ParallelVPN/issues/24),
+with the configurable subscription direction from
+[Issue #28](https://github.com/Dimash313/ParallelVPN/issues/28).
 
 ## Run the prototype
 
@@ -23,11 +24,35 @@ LAN mode binds all IPv4 interfaces for a temporary development session.
 The interface requires no runtime packages. All application data is synthetic.
 The preview server provides a static development surface with no authentication.
 
-- **Overview** shows a sample subscription, expiry, a fixed traffic snapshot and registered devices.
+- **Overview** shows the supplied subscription status, usage snapshot and registered devices. Open the detail screens for subscription dates, traffic allowance, the subscription builder and payment history.
 - **Devices** adds or removes synthetic registrations from five demo slots.
 - **Bonuses** shows a personal example invitation link and a separate form to apply `DEMO50` once per session.
 - **Help** explains the demo subscription, devices, usage and connection scope.
 - **Profile** provides language, appearance and ambient motion controls.
+
+**Configure subscription** offers 30, 90, 180 and 360 days and 1–10 device
+slots. Each change updates the selected parameters and requests a display
+quote. The regular fixture displays **Not configured** for cost and traffic
+allowance until values are supplied. Preview choices reset on reload.
+Payment history shows synthetic statuses, dates and reference IDs with
+the amounts marked unknown.
+
+### Development scenarios
+
+Launch the local preview with the explicit flag, then open the development
+entry. The scenario selector appears in Profile for that entry.
+
+```sh
+npm --prefix design/preview run dev -- --dev-scenarios
+```
+
+<http://127.0.0.1:3000/design/preview/?mode=development>
+
+**Sample quote display** supplies labeled synthetic test values for
+30 days with one device and 90 days with three devices. The other pairs
+remain unconfigured. **Stale snapshot** and **Read error and recovery**
+exercise quote rejection and retry. The existing traffic, device and
+subscription cases are also available from this selector.
 
 The invitation URL uses the reserved `example.invalid` domain and stays
 selectable as text. Share uses the native share sheet when supported, with
@@ -36,12 +61,38 @@ and selects the full URL for manual copying. The URL wraps at narrow widths
 and stays in left-to-right order in Arabic. Sharing the fixture produces
 no referral attribution or rewards.
 
-Device and promo changes reset on reload. Local storage holds appearance,
+Device and promo changes and the selected scenario reset on reload. Local storage holds appearance,
 language and motion preferences. Auto follows an initialized Telegram bridge
 when supplied by its host, with system appearance as fallback. The standalone
 preview starts in Dark and takes its initial language from the browser, falling
 back to English. Arabic uses mirrored layout and localized numbers and dates
 with isolated LTR identifiers.
+
+## Preview data adapter
+
+`createFixtureSource()` in `data.mjs` implements the local adapter.
+The UI composes it with `createResourceReader()`. An alternative adapter
+can supply the same display-shaped methods:
+
+- `read(resource, { scenario, retry, signal, selection })` asynchronously returns
+  `{ state, value?, asOf? }`. The resources are `subscription`,
+  `traffic`, `devices`, `quote` and `payments`. The supplied states
+  are `ready`, `empty`, `unknown`, `stale` and `unavailable`.
+  A rejected read becomes `error`. The UI supplies `loading`.
+- The `quote` resource echoes `selection: { days, devices }` with
+  `price` as `{ amount, currency }` or `null` and `trafficGb` as a
+  number or `null`. A stale response or one for different parameters
+  is discarded. The fixture provides display values through exact
+  lookup for the two test pairs.
+- `mutate(action, payload, { scenario, signal })` supports
+  `add` with a device kind, `remove` with a fixture device ID and
+  `promo` with a sample code. These actions affect only the local session.
+
+The reader aborts the previous batch during navigation or retry and
+discards late results even if an adapter ignores cancellation. The UI
+renders the supplied status and values. Subscription lifecycle,
+eligibility, attribution, money movement and authorization are outside
+this display interface.
 
 ## Geometry and motion
 
@@ -91,5 +142,7 @@ The browser suite starts a disposable loopback listener and fails when
 mandatory dependencies or the expected browser are missing. Set
 `EVIDENCE_DIR` to write captures and results to a separate directory.
 The Visual workflow tests the pull request HEAD and uploads artifacts named
-for that SHA. See the [evidence report](evidence/README.md) for comparison
-commands, results and open acceptance items.
+for that SHA. Its historic benchmark commit is fetched from the public PR #6
+ref during CI only when the commit is missing after the squash merge.
+See the [Mini App evidence](evidence/miniapp/README.md) and
+the previous [visual foundation evidence](evidence/README.md).
