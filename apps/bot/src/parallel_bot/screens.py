@@ -6,7 +6,7 @@ from secrets import token_urlsafe
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from parallel_bot.copy import COPY, localize_number
+from parallel_bot.copy import COPY, LANGUAGE_NAMES, localize_number
 from parallel_bot.fixtures import DEVICE_SLOTS, REFERRAL_LINK, TERMS, Quote, Selection
 
 CALLBACK_PREFIX = "pv:"
@@ -19,6 +19,7 @@ class Screen(StrEnum):
     DEVICES = "devices"
     SUMMARY = "summary"
     PROFILE = "profile"
+    LANGUAGE = "interface_language"
     REFERRAL = "referral"
     HELP = "help"
     CONNECTION = "connection"
@@ -30,6 +31,7 @@ class View:
     selection: Selection = Selection()
     quote: Quote | None = None
     failed: bool = False
+    language_override: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +117,17 @@ def render(view: View, language: str) -> Frame:
         ]
         if view.failed:
             rows.insert(0, [navigate(Screen.SUMMARY, "retry")])
+    elif view.screen == Screen.PROFILE:
+        text.append(copy["profile_text"])
+        rows = [[navigate(Screen.LANGUAGE)], [navigate(Screen.HOME, "back")]]
+    elif view.screen == Screen.LANGUAGE:
+        rows = [
+            [
+                (name, View(Screen.PROFILE, selection, language_override=code))
+                for code, name in LANGUAGE_NAMES.items()
+            ],
+            [navigate(Screen.PROFILE, "back")],
+        ]
     else:
         text.append(copy[f"{view.screen}_text"])
         if view.screen == Screen.REFERRAL:

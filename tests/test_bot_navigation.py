@@ -135,19 +135,77 @@ class Harness:
         await self.press("My subscription")
         await self.press("Configure subscription")
 
+    async def open_languages(self) -> None:
+        await self.press("Мой профиль")
+        await self.press("Язык интерфейса")
+
+    async def start_english(self) -> None:
+        await self.start()
+        await self.open_languages()
+        await self.press("English")
+        await self.press("Back")
+
+
+@pytest.mark.parametrize("telegram_locale", ["en-GB", "ru_RU", "ar-EG", "fr", None])
+def test_first_start_opens_russian_main_menu(telegram_locale: str | None) -> None:
+    async def scenario() -> None:
+        h = Harness()
+        await h.start(user(language=telegram_locale))
+        assert h.text().split("\n\n")[-1] == "Главное меню"
+        assert h.labels() == [
+            ["Моя подписка"],
+            ["Мой профиль", "Реферальная программа"],
+            ["Помощь", "Статус подключения"],
+        ]
+        assert len(h.transport.sends) == 1 and not h.transport.edits
+
+    asyncio.run(scenario())
+
+
+def test_language_selection_back_and_session_ownership() -> None:
+    async def scenario() -> None:
+        h = Harness()
+        await h.start()
+        await h.open_languages()
+        assert h.labels() == [["Русский", "English", "العربية"], ["Назад"]]
+        stale_choice = h.tap("English")
+        await h.press("Назад")
+        assert "Язык: русский" in h.text()
+        assert h.labels() == [["Язык интерфейса"], ["Назад"]]
+        await h.feed(stale_choice)
+        assert h.transport.answers[-1].text == COPY["ru"]["stale"]
+        await h.press("Язык интерфейса")
+        await h.press("العربية")
+        assert "اللغة: العربية" in h.text()
+
+        await h.start(user(OWNER + 1, language="ar"))
+        assert "Главное меню" in h.text(OWNER + 1)
+        assert "ملفي الشخصي" in h.text()
+
+        await h.press("لغة الواجهة")
+        await h.press("Русский")
+        assert "Язык: русский" in h.text()
+        await h.press("Язык интерфейса")
+        await h.press("English")
+        assert "Language: English" in h.text()
+        await h.start(user(language="ru"))
+        assert "Main menu" in h.text()
+        assert all(edit.message_id == h.current().message_id for edit in h.transport.edits)
+        assert len(h.transport.sends) == 2
+
+    asyncio.run(scenario())
+
 
 @pytest.mark.parametrize(
-    ("language", "localized", "term", "slot", "expected"),
+    ("language_button", "localized", "term", "slot", "expected"),
     [
-        ("en-GB", "en", "360 days", "10", "Devices: 10"),
-        ("ru_RU", "ru", "360 дней", "10", "Устройства: 10"),
-        ("ar-EG", "ar", "٣٦٠ يومًا", "١٠", "الأجهزة: ١٠"),
-        ("fr", "en", "360 days", "10", "Devices: 10"),
-        (None, "en", "360 days", "10", "Devices: 10"),
+        ("English", "en", "360 days", "10", "Devices: 10"),
+        ("Русский", "ru", "360 дней", "10", "Устройства: 10"),
+        ("العربية", "ar", "٣٦٠ يومًا", "١٠", "الأجهزة: ١٠"),
     ],
 )
 def test_menu_routes_and_keyboard_localization(
-    language: str | None,
+    language_button: str,
     localized: str,
     term: str,
     slot: str,
@@ -157,7 +215,11 @@ def test_menu_routes_and_keyboard_localization(
         h = Harness()
         labels = COPY[localized]
         assert set(labels) == set(COPY["en"])
-        await h.start(user(language=language))
+        await h.start()
+        await h.open_languages()
+        await h.press(language_button)
+        assert labels["profile_text"] in h.text()
+        await h.press(labels["back"])
         original = h.current().message_id
         for panel in ("profile", "referral", "help", "connection"):
             assert labels["home"] in h.text()
@@ -192,8 +254,9 @@ def test_menu_routes_and_keyboard_localization(
         assert labels["devices"] in h.text()
         await h.press(labels["back"])
         assert labels["terms"] in h.text()
-        await h.start(user(language=language))
+        await h.start(user(language="fr"))
         assert labels["home"] in h.text()
+        assert labels["interface_language"] not in {button for row in h.labels() for button in row}
         assert len(h.transport.sends) == 1
         assert all(edit.message_id == original and edit.reply_markup for edit in h.transport.edits)
 
@@ -207,7 +270,7 @@ def test_callback_owner_current_message_payload_and_duplicate_validation() -> No
         assert not h.transport.sends
         await h.start()
         await h.start(user(OWNER + 1))
-        action = h.tap("My subscription")
+        action = h.tap("Моя подписка")
         invalid: list[dict[str, object]] = [
             {"from_user": user(OWNER + 1)},
             {"message": h.current(OWNER + 1), "from_user": user(OWNER + 1)},
@@ -219,13 +282,13 @@ def test_callback_owner_current_message_payload_and_duplicate_validation() -> No
         for fields in invalid:
             await h.feed(action.model_copy(update=fields))
         assert not h.transport.edits
-        assert [answer.text for answer in h.transport.answers] == [COPY["en"]["stale"]] * len(
+        assert [answer.text for answer in h.transport.answers] == [COPY["ru"]["stale"]] * len(
             invalid
         )
         await asyncio.gather(h.feed(action), h.feed(action))
         assert len(h.transport.edits) == 1
-        assert [answer.text for answer in h.transport.answers[-2:]] == [None, COPY["en"]["stale"]]
-        assert "Main menu" in h.text(OWNER + 1)
+        assert [answer.text for answer in h.transport.answers[-2:]] == [None, COPY["ru"]["stale"]]
+        assert "Главное меню" in h.text(OWNER + 1)
 
     asyncio.run(scenario())
 
@@ -236,11 +299,11 @@ def test_replacement_delivers_keyboard_and_rebinds_callbacks() -> None:
         await h.start()
         original = h.current().message_id
         h.transport.deleted.add(original)
-        await h.press("My subscription")
+        await h.press("Моя подписка")
         replacement = h.current().message_id
         assert replacement != original and len(h.transport.sends) == 2
         assert h.transport.sends[-1].reply_markup == h.current().reply_markup
-        configure = h.tap("Configure subscription")
+        configure = h.tap("Настроить подписку")
         await h.feed(configure.model_copy(update={"message": message(original)}))
         assert len(h.transport.edits) == 1
         await h.feed(configure)
@@ -266,7 +329,7 @@ def test_unconfirmed_initial_send_does_not_send_twice() -> None:
 def test_all_subscription_choices_and_labeled_sample() -> None:
     async def scenario() -> None:
         h = Harness(FixtureSource(sample_quote=True))
-        await h.start()
+        await h.start_english()
         await h.terms()
         for days in (30, 90, 180, 360):
             await h.press(f"{days} days")
@@ -300,7 +363,7 @@ def test_a_delayed_quote_cannot_replace_a_new_summary() -> None:
     async def scenario() -> None:
         source = Deferred()
         h = Harness(source)
-        await h.start()
+        await h.start_english()
         await h.terms()
         await h.press("90 days")
         async with asyncio.TaskGroup() as tasks:
@@ -334,7 +397,7 @@ def test_mismatched_and_unavailable_quote_recover_via_retry() -> None:
     async def scenario() -> None:
         source = Intermittent()
         h = Harness(source)
-        await h.start()
+        await h.start_english()
         await h.terms()
         await h.press("180 days")
         await h.press("4")

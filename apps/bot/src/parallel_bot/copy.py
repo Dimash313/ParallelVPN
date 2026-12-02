@@ -1,5 +1,8 @@
 """Copy for the offline navigation screens."""
 
+DEFAULT_LANGUAGE = "ru"
+LANGUAGE_NAMES = {"ru": "Русский", "en": "English", "ar": "العربية"}
+
 COPY = {
     "en": {
         "demo": "ParallelVPN · Synthetic demo",
@@ -23,8 +26,9 @@ COPY = {
         "change_term": "Change term",
         "change_slots": "Change devices",
         "back": "Back",
-        "profile": "Profile",
+        "profile": "My profile",
         "profile_text": "Demo account: PV-DEMO\nLanguage: English",
+        "interface_language": "Interface language",
         "referral": "Referral program",
         "referral_text": "Sample invitation link",
         "help": "Help",
@@ -58,8 +62,9 @@ COPY = {
         "change_term": "Изменить срок",
         "change_slots": "Изменить устройства",
         "back": "Назад",
-        "profile": "Профиль",
+        "profile": "Мой профиль",
         "profile_text": "Демо-аккаунт: PV-DEMO\nЯзык: русский",
+        "interface_language": "Язык интерфейса",
         "referral": "Реферальная программа",
         "referral_text": "Пример ссылки-приглашения",
         "help": "Помощь",
@@ -93,8 +98,9 @@ COPY = {
         "change_term": "تغيير المدة",
         "change_slots": "تغيير عدد الأجهزة",
         "back": "رجوع",
-        "profile": "الملف الشخصي",
+        "profile": "ملفي الشخصي",
         "profile_text": "الحساب التجريبي: PV-DEMO\nاللغة: العربية",
+        "interface_language": "لغة الواجهة",
         "referral": "برنامج الإحالة",
         "referral_text": "مثال لرابط الدعوة",
         "help": "المساعدة",
@@ -106,11 +112,6 @@ COPY = {
 }
 
 _ARABIC_DIGITS = str.maketrans("0123456789.", "٠١٢٣٤٥٦٧٨٩٫")
-
-
-def locale_for(language_code: str | None) -> str:
-    code = (language_code or "").lower().replace("_", "-").partition("-")[0]
-    return code if code in COPY else "en"
 
 
 def localize_number(value: int | str, language: str) -> str:

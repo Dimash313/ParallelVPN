@@ -8,22 +8,27 @@ An offline harness supplies `BotNavigation(transport, source)` to
 and `parallel-bot --check` continue to register the synthetic `/health`
 command independently of the navigation harness.
 
-- `/start` opens the main menu in the synthetic user's private chat. Once
-  the first message is confirmed, subsequent actions edit its text and
-  inline keyboard. Menu buttons open the subscription, profile, referral,
-  help and connection-status screens.
+- The first `/start` opens the Russian main menu in the synthetic user's
+  private chat regardless of the Telegram locale. Once the first message
+  is confirmed, subsequent actions edit its text and inline keyboard.
+  Menu buttons open the subscription, profile, referral, help and
+  connection-status screens.
 - The subscription flow offers 30, 90, 180 and 360 days and two rows of five
   device buttons. The summary, back and change buttons keep the current
   selection in memory. Profile data and the `.invalid` referral link are
   fixtures. The connection screen displays demo availability only.
-- The default quote source displays `Not configured` for price and traffic.
+- The default quote source marks price and traffic as unconfigured (`Не настроено` in Russian).
   An injected asynchronous source can supply display values for the exact
   selection. `FixtureSource(sample_quote=True)` enables a labeled sample
   for 90 days and 3 devices. Unavailable or mismatched responses can be
   retried. A result for a departed screen is discarded.
-- The language comes from the synthetic `/start` user, with English as the
-  fallback. The harness checks callback ownership against the private chat,
-  the current confirmed message and the displayed keyboard. Back, repeated
+- **My profile → Interface language** offers Русский, English and العربية.
+  Choosing a language immediately opens the localized profile. The
+  preference stays in the in-memory session through navigation and repeated
+  `/start`. Persistence across restarts requires future approved backend
+  integration.
+- The harness checks callback ownership against the private chat, the
+  current confirmed message and the displayed keyboard. Back, repeated
   `/start`, and successful navigation invalidate the previous keyboard.
 
 Run the fake-transport and dispatcher scenarios from the repository root

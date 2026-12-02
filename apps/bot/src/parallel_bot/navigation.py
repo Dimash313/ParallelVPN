@@ -7,7 +7,7 @@ from typing import Protocol
 from aiogram.methods import AnswerCallbackQuery, SendMessage
 from aiogram.types import CallbackQuery, Message
 
-from parallel_bot.copy import COPY, locale_for
+from parallel_bot.copy import COPY, DEFAULT_LANGUAGE
 from parallel_bot.delivery import (
     DeliveryUnconfirmed,
     MessageTransport,
@@ -25,7 +25,7 @@ class NavigationTransport(MessageTransport, Protocol):
 @dataclass(slots=True)
 class Session:
     lock: Lock = field(default_factory=Lock)
-    language: str = "en"
+    language: str = DEFAULT_LANGUAGE
     delivery: NavigationDelivery | None = None
     message_id: int | None = None
     frame: Frame | None = None
@@ -49,8 +49,7 @@ class BotNavigation:
         chat_id = message.chat.id
         session = self._sessions.setdefault(chat_id, Session())
         async with session.lock:
-            language = locale_for(user.language_code)
-            frame = render(View(), language)
+            frame = render(View(), session.language)
             if session.delivery is None:
                 if session.started:
                     raise ReplacementUnresolved("Confirm the initial navigation message first")
@@ -79,7 +78,6 @@ class BotNavigation:
                 session.frame = frame
             else:
                 await self._show(session, frame)
-            session.language = language
 
     async def callback(self, query: CallbackQuery) -> None:
         message = query.message
@@ -91,7 +89,7 @@ class BotNavigation:
             or not _owns_chat(message, user.id)
             or session is None
         ):
-            await self._answer(query, COPY[locale_for(user.language_code)]["stale"])
+            await self._answer(query, COPY[DEFAULT_LANGUAGE]["stale"])
             return
 
         async with session.lock:
@@ -105,8 +103,10 @@ class BotNavigation:
                 await self._answer(query, COPY[session.language]["stale"])
                 return
             await self._answer(query)
-            next_frame = render(view, session.language)
+            language = view.language_override or session.language
+            next_frame = render(view, language)
             await self._show(session, next_frame)
+            session.language = language
         if view.screen == Screen.SUMMARY:
             await self._resolve_quote(session, view, next_frame)
 
