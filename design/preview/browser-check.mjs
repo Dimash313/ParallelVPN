@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { languages, translate, formatMoney } from './locale.mjs';
+import { languages, translate, formatMoney, formatNumber } from './locale.mjs';
 import { demo } from './demo.mjs';
 import { artifactDirectory, launchPinnedBrowser, report, verifyCiHead } from './browser-tools.mjs';
 import { measureArtContrast } from './contrast-check.mjs';
@@ -157,27 +157,36 @@ async function checkDataScenarios(page) {
   }
   await choose('default', 'plans');
   const termValues = page.locator('#quote-terms input');
-  const deviceValues = page.locator('#quote-devices option');
+  const devices = page.locator('#quote-devices input');
+  const selectedDevice = page.locator('#quote-devices input:checked');
   const price = page.locator('[data-quote-price]');
   const traffic = page.locator('[data-quote-traffic]');
   const termState = page.locator('[data-quote-term]');
   const deviceState = page.locator('[data-quote-devices]');
   const summary = page.locator('[data-quote-state]');
   assert.deepEqual(await termValues.evaluateAll(nodes => nodes.map(node => node.value)), ['30', '90', '180', '360']);
-  assert.deepEqual(await deviceValues.evaluateAll(nodes => nodes.map(node => Number(node.value))),
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(await selectedDevice.inputValue(), '1');
   assert.equal(await price.textContent(), msg('en', 'quoteUnconfigured'));
   assert.equal(await traffic.textContent(), msg('en', 'quoteUnconfigured'));
   assert.equal(await page.locator('.subscription-builder button, .subscription-builder a').count(), 0);
   await screenshot(page, 'dark-subscription-builder-en');
 
+  await termValues.first().focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await selectedDevice.evaluate(input => input.matches(':focus-visible')), true);
+  assert.equal(await selectedDevice.evaluate(input => getComputedStyle(input.nextElementSibling).outlineStyle), 'solid');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await selectedDevice.inputValue(), '2');
+  assert.equal(await selectedDevice.evaluate(input => input === document.activeElement), true);
+  assert.equal(await deviceState.textContent(), '2');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await selectedDevice.inputValue(), '1');
+
   await choose('quoteSample', 'plans');
   assert.equal(await price.textContent(), formatMoney('en', 12.34, 'USD'));
   const loadingPair = await page.locator('#quote-terms input[value="90"]').evaluate(input => {
     input.click();
-    const devices = document.querySelector('#quote-devices');
-    devices.value = '3';
-    devices.dispatchEvent(new Event('change', { bubbles: true }));
+    document.querySelector('#quote-devices input[value="3"]').click();
     return {
       state: document.querySelector('[data-quote-state]').dataset.quoteState,
       price: document.querySelector('[data-quote-price]').textContent,
@@ -192,9 +201,18 @@ async function checkDataScenarios(page) {
   await page.locator('[data-quote-sample]').waitFor();
   await screenshot(page, 'dark-subscription-quote-sample-en');
 
+  const changedDevices = await devices.nth(3).evaluate(input => {
+    input.click();
+    return ['devices', 'price', 'traffic'].map(field => document.querySelector(`[data-quote-${field}]`).textContent);
+  });
+  assert.deepEqual(changedDevices, ['4', '—', '—']);
+  await waitForRecords(page);
+  assert.equal(await termState.textContent(), '90 days');
+  assert.equal(await price.textContent(), msg('en', 'quoteUnconfigured'));
+
   await page.locator('#quote-terms input[value="180"]').check();
   await page.locator('#quote-terms input[value="360"]').check();
-  await page.locator('#quote-devices').selectOption('10');
+  await devices.last().check();
   await waitForRecords(page);
   assert.equal(await termState.textContent(), '360 days');
   assert.equal(await deviceState.textContent(), '10');
@@ -220,8 +238,16 @@ async function checkDataScenarios(page) {
   await choose('default', 'plans');
   await page.locator('#top-theme').selectOption('light');
   await page.locator('#top-language').selectOption('ar');
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ ...phone, height: 920 });
+  await waitForRecords(page);
+  assert.equal(await selectedDevice.inputValue(), '10');
+  await page.getByRole('radio', { name: formatNumber('ar', 9), exact: true }).check();
+  assert.equal(await deviceState.textContent(), formatNumber('ar', 9));
+  await page.getByRole('radio', { name: formatNumber('ar', 10), exact: true }).check();
+  await waitForRecords(page);
+  assert.equal(await deviceState.textContent(), formatNumber('ar', 10));
   await screenshot(page, 'light-subscription-builder-ar');
+  await page.setViewportSize(phone);
   await activate(page, 'payments');
   assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
   assert.equal(await page.locator('.payment-list li').count(), 3);
@@ -232,6 +258,32 @@ async function checkDataScenarios(page) {
   await page.locator('#demo-scenario').selectOption('empty');
   await page.reload();
   assert.equal(await page.locator('#demo-scenario').inputValue(), 'default');
+}
+
+async function assertDeviceLayout(page, language, scaleText, label) {
+  const group = page.getByRole('group', { name: msg(language, 'planDeviceSlots'), exact: true });
+  const radios = group.getByRole('radio');
+  const values = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  assert.deepEqual(await radios.evaluateAll(inputs => inputs.map(input => Number(input.value))), values, label);
+  assert.deepEqual(await radios.evaluateAll(inputs => inputs.map(input => input.labels[0].textContent.trim())),
+    values.map(value => formatNumber(language, value)), label);
+  assert.equal(await group.getByRole('radio', { checked: true }).count(), 1, label);
+
+  const buttons = await group.locator('.segments span').evaluateAll(spans => spans.map(span => {
+    const { x, y, width, height } = span.getBoundingClientRect();
+    return { x, y, width, height, color: getComputedStyle(span).backgroundColor };
+  }));
+  assert.notEqual(buttons[0].color, buttons[1].color, label);
+  const rows = new Map();
+  for (const { x, y, width, height } of buttons) {
+    assert.ok(width >= 44 && height >= 44, label);
+    const row = rows.get(y) ?? [];
+    if (row.length) assert.ok(language === 'ar' ? x < row.at(-1) : x > row.at(-1), label);
+    row.push(x);
+    rows.set(y, row);
+  }
+  if (scaleText) assert.ok(rows.size > 2, label);
+  else assert.deepEqual([...rows.values()].map(row => row.length), [5, 5], label);
 }
 
 async function noOverflow(page, label) {
@@ -361,8 +413,9 @@ async function contrast(page) {
     return (light + .05) / (dark + .05);
   };
   const text = [['text', 'page'], ['muted', 'page'], ['muted', 'hero-end'], ['muted', 'rail'],
-    ['text', 'surface'], ['muted', 'surface'], ['quiet', 'surface'], ['quiet', 'page'], ['action-text', 'action'], ['action-text', 'bar']];
-  const controls = [['focus', 'page'], ['focus', 'surface'], ['control-line', 'panel'], ['bar', 'track']];
+    ['text', 'surface'], ['muted', 'surface'], ['muted', 'panel'], ['quiet', 'surface'], ['quiet', 'page'],
+    ['action-text', 'action'], ['action-text', 'bar']];
+  const controls = [['focus', 'page'], ['focus', 'surface'], ['control-line', 'panel'], ['action', 'panel'], ['bar', 'track']];
   const textMin = Math.min(...text.map(ratio));
   const controlsMin = Math.min(...controls.map(ratio));
   assert.ok(textMin >= 4.5);
@@ -593,6 +646,7 @@ try {
   await dataPage.context().close();
 
   let layouts = 0;
+  let subscriptionLayouts = 0;
   let referralLayouts = 0;
   let accessibilityScans = 0;
   const incompleteRules = new Set();
@@ -620,6 +674,10 @@ try {
             await assertReferralLayout(matrix, language, label);
             referralLayouts++;
           }
+          if (tab === 'plans') {
+            await assertDeviceLayout(matrix, language, settings.scaleText, label);
+            subscriptionLayouts++;
+          }
           if (scanAccessibility) {
             const { violations, incomplete } = await matrix.evaluate(() => window.axe.run({
               runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
@@ -636,6 +694,7 @@ try {
 
   await Promise.all([desktop, mobile, auto].map(testPage => testPage.context().close()));
   assert.equal(layouts, 216);
+  assert.equal(subscriptionLayouts, 24);
   assert.equal(referralLayouts, 24);
   assert.equal(accessibilityScans, 54);
   const artworkContrast = await measureArtContrast(browser, base);
@@ -644,9 +703,9 @@ try {
     commit,
     browser: browser.version(),
     node: process.version,
-    layouts, referralLayouts, darkContrast, lightContrast, artworkContrast,
+    layouts, subscriptionLayouts, referralLayouts, darkContrast, lightContrast, artworkContrast,
     accessibility: { scans: accessibilityScans, violations: 0, manualReview: [...incompleteRules].sort() },
-    functionality: 'PASS: supplied subscription, traffic, devices and payment states, configurable quotes and stale quote rejection, developer-only scenarios, zero versus unknown, retry, routes and Back, keyboard and skip link, dialog focus and device lifecycle, promo/Pulse, invitation link, native-share mock, and clipboard/manual fallbacks, FAQ, saved settings, RTL, Auto, worker and fallback frames and reduced motion; simulated visibility/battery and offscreen pause',
+    functionality: 'PASS: supplied subscription, traffic, devices and payment states, device button selection and focus, configurable quotes and stale quote rejection, developer-only scenarios, zero versus unknown, retry, routes and Back, keyboard and skip link, dialog focus and device lifecycle, promo/Pulse, invitation link, native-share mock, and clipboard/manual fallbacks, FAQ, saved settings, RTL, Auto, worker and fallback frames and reduced motion; simulated visibility/battery and offscreen pause',
   });
 } finally {
   await browser.close();

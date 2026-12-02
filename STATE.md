@@ -1,7 +1,7 @@
 # Project state
 
 Date: 2026-12-02
-Cycle: PARALLEL-SUBSCRIPTION-001 (Issue #28)
+Cycle: PARALLEL-SUBSCRIPTION-001-BUTTONS (Issue #28)
 Phase: G01, G03 and the scoped visual prototype integrated on main. P02 synthetic scenarios in review.
 
 ## Verified repository evidence
@@ -75,7 +75,8 @@ exact-head review and founder visual approval remain open for G02.
 
 1. Review the consolidated P02 candidate in [PR #27](https://github.com/Dimash313/ParallelVPN/pull/27)
    against [Issue #24](https://github.com/Dimash313/ParallelVPN/issues/24) and the
-   [builder assignment](https://github.com/Dimash313/ParallelVPN/issues/28#issuecomment-7324881525).
+   [builder assignment](https://github.com/Dimash313/ParallelVPN/issues/28#issuecomment-7324881525),
+   including the [fixed device buttons revision](https://github.com/Dimash313/ParallelVPN/issues/28#issuecomment-7332886601).
    The [preview README](design/preview/README.md) describes the synthetic quote interface and development entry.
 2. Recheck the live main ruleset before any founder-authorized merge and
    verify the current required-check results.

@@ -112,12 +112,12 @@ function plans() {
           <input type="radio" name="quote-term" value="${days}" ${selection.days === days ? 'checked' : ''}>
           <span>${t('quoteDays', { value: number(days) })}</span></label>`).join('')}</div>
       </fieldset>
-      <div class="builder-devices">
-        <label for="quote-devices">${t('planDeviceSlots')}</label>
-        <div class="field-select"><select id="quote-devices">
-          ${deviceOptions.map(devices => `<option value="${devices}" ${selection.devices === devices ? 'selected' : ''}>${number(devices)}</option>`).join('')}
-        </select>${icon('chevron')}</div>
-      </div>
+      <fieldset class="builder-devices">
+        <legend>${t('planDeviceSlots')}</legend>
+        <div class="segments" id="quote-devices">${deviceOptions.map(devices => `<label>
+          <input type="radio" name="quote-devices" value="${devices}" ${selection.devices === devices ? 'checked' : ''}>
+          <span>${number(devices)}</span></label>`).join('')}</div>
+      </fieldset>
     </section>
     <section class="card section-card builder-quote" aria-labelledby="quote-heading">
       <h2 id="quote-heading">${t('quoteSummary')}</h2>
@@ -512,7 +512,7 @@ document.addEventListener('input', event => {
 
 document.addEventListener('change', event => {
   const control = event.target;
-  if (current === 'plans' && (control.name === 'quote-term' || control.id === 'quote-devices')) {
+  if (current === 'plans' && (control.name === 'quote-term' || control.name === 'quote-devices')) {
     const next = control.name === 'quote-term'
       ? { ...selection, days: Number(control.value) } : { ...selection, devices: Number(control.value) };
     if (validSelection(next)) {

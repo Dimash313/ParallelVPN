@@ -26,10 +26,15 @@
   gap: 1rem; align-items: start;
 }
 .builder-options fieldset { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
-.builder-options legend, .builder-devices label { font-weight: 650; }
-.builder-options legend { padding: 0; margin-block-end: .7rem; }
-.builder-devices { margin-block-start: 1.5rem; }
-.builder-devices .field-select { margin-block-start: .6rem; }
+.builder-options legend { font-weight: 650; padding: 0; margin-block-end: .7rem; }
+.builder-options .builder-devices { margin-block-start: 1.5rem; }
+.builder-devices .segments {
+  display: grid;
+  /* Fit up to five columns, with room for reflow at larger text sizes. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 2.75rem), 1fr));
+  max-inline-size: 17.5rem;
+}
+.builder-devices .segments span { justify-content: center; padding-inline: .35rem; }
 .quote-summary { margin: .55rem 0 0; }
 .quote-summary > div {
   display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap;
