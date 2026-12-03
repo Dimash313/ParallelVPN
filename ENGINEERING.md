@@ -20,6 +20,8 @@ python3 scripts/secret_scan.py
 
 Installing the exact wheels produced in `dist/` with `--no-deps --reinstall` replaces editable workspace installs without resolving dependencies again. Integration smoke then exercises those built artifacts, not source-path imports. The smoke script binds an ephemeral loopback socket, starts the API, verifies its response through the compiled TypeScript client, checks bot/worker entry points, and stops the API even on failure. It requires POSIX file-descriptor inheritance; Windows is not verified. To resume editable Python development, run `make bootstrap` again.
 
+Engineering also runs a required API-only smoke in a fresh temporary Python 3.12 venv without system site-packages. On Linux, run `python3 scripts/smoke_api_runtime.py` after `make check` builds the API wheel in `dist/`. The helper exports the locked API runtime closure and syncs hash-verified binary dependencies. It installs the built wheel without resolving additional requirements, checks package consistency and module origin, and probes synthetic `/healthz` on an ephemeral loopback socket. Startup and shutdown are bounded. The helper removes the temporary venv after the server stops.
+
 For an interactive local health check, use two terminals:
 
 ```sh

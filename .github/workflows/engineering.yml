@@ -45,6 +45,9 @@ jobs:
         run: |
           uv pip install --no-deps --reinstall dist/parallelvpn_*.whl
           uv run --no-sync python scripts/smoke.py
+      - name: Check isolated API runtime wheel
+        timeout-minutes: 3
+        run: python3 scripts/smoke_api_runtime.py
       - name: Run disposable Backend Core transaction tests
         env:
           PARALLEL_PG_BIN: /usr/lib/postgresql/16/bin
