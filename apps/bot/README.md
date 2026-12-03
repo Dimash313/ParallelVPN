@@ -84,7 +84,7 @@ Telegram behavior.
 
 Each `BotNavigation` instance has independent positive integer limits of
 32 pending callback acknowledgements (`max_ack_tasks`) and 16 pending
-quote, membership, subscription and registered-device reads combined
+quote, membership, subscription, registered-device and payment-history reads combined
 (`max_read_tasks`). A task occupies
 its slot until it finishes, including when it ignores a cancellation request
 after a timeout, caller cancellation or screen change. Late task errors are
@@ -150,6 +150,27 @@ fixture displays registrations and slot facts. Live presence, device actions,
 access authorization and actual Telegram-client verification are outside
 this scope.
 [Assignment](https://github.com/Dimash313/ParallelVPN/issues/113)
+
+## Synthetic payment history
+
+**My profile → Payment history** lists up to ten read-only synthetic records
+in RU, EN or AR. Inject `BotNavigation(..., payment_history_source=...)` to
+read a `PaymentHistory` for the owned synthetic chat. Missing records show an
+unknown history. A confirmed empty tuple shows an empty history. Records use
+the P-PAY customer status labels and show the UTC record date, newest first.
+The display order carries no settlement or ledger meaning. Fixture identifiers
+stay internal.
+
+Amounts are unknown by default. An explicit `SampleAmount` is labeled in its
+row and rendered from exact, nonnegative integer minor units. The synthetic
+formatter supports RUB, USD and EUR with exponent 2, and JPY with exponent 0.
+This describes display fixtures. Payment processing, refunds and entitlement
+decisions remain outside this read-only screen.
+
+Back returns to the profile. Failed, inconsistent or saturated reads offer a
+localized retry. History uses the shared handler and read limits, confirmed
+loading frame, deadline and cancellation guards.
+[Assignment](https://github.com/Dimash313/ParallelVPN/issues/120)
 
 ## Official-channel onboarding fixture
 

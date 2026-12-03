@@ -10,6 +10,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from parallel_bot.copy import COPY, LANGUAGE_NAMES, localize_number
 from parallel_bot.fixtures import DEVICE_SLOTS, REFERRAL_LINK, TERMS, Quote, Selection
 from parallel_bot.onboarding import Membership
+from parallel_bot.payment_history import PaymentHistory, SampleAmount
 from parallel_bot.registered_devices import DevicePlatform, DeviceSnapshot
 from parallel_bot.subscription import FRESH_FOR, SubscriptionSnapshot, SubscriptionStatus
 
@@ -24,6 +25,7 @@ class Screen(StrEnum):
     REGISTERED_DEVICES = "registered_devices"
     SUMMARY = "summary"
     PROFILE = "profile"
+    PAYMENT_HISTORY = "payment_history"
     LANGUAGE = "interface_language"
     REFERRAL = "referral"
     HELP = "help"
@@ -45,6 +47,7 @@ class View:
     loading: bool = False
     devices: DeviceSnapshot | None = None
     device_period_id: str | None = None
+    payment_history: PaymentHistory | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +102,41 @@ def _localized_utc(value: datetime, copy: dict[str, str], language: str) -> str:
 def _localized_value(text: str, language: str) -> str:
     localized = localize_number(text, language)
     return f"\u2066{localized}\u2069" if language == "ar" else localized
+
+
+def _sample_amount(amount: SampleAmount, language: str) -> str:
+    whole, fraction = divmod(amount.minor_units, 10**amount.exponent)
+    number = str(whole)
+    if amount.exponent:
+        separator = "," if language == "ru" else "."
+        number = f"{whole}{separator}{fraction:0{amount.exponent}d}"
+    return _localized_value(f"{number} {amount.currency.value}", language)
+
+
+def _payment_history(view: View, copy: dict[str, str], language: str) -> list[str]:
+    if view.loading:
+        return [copy["payments_loading"]]
+    if view.failed:
+        return [copy["payments_unavailable"]]
+    records = view.payment_history.records if view.payment_history is not None else None
+    if records is None:
+        return [copy["payments_unknown"]]
+    if not records:
+        return [copy["payments_empty"]]
+
+    rows = []
+    for record in sorted(records, key=lambda record: record.recorded_at, reverse=True):
+        status = copy[f"payment_{record.status}"]
+        date = _localized_utc(record.recorded_at, copy, language)
+        amount = (
+            copy["payment_sample_amount"].format(
+                amount=_sample_amount(record.sample_amount, language)
+            )
+            if record.sample_amount is not None
+            else copy["payment_amount_unknown"]
+        )
+        rows.append(f"{date} · {status}\n{amount}")
+    return rows
 
 
 def _traffic(value: int, language: str) -> str:
@@ -266,7 +304,16 @@ def render(view: View, language: str, *, channel_url: str) -> Frame:
             rows.insert(0, [navigate(Screen.SUMMARY, "retry")])
     elif view.screen == Screen.PROFILE:
         text.append(copy["profile_text"])
-        rows = [[navigate(Screen.LANGUAGE)], [navigate(Screen.HOME, "back")]]
+        rows = [
+            [navigate(Screen.LANGUAGE)],
+            [navigate(Screen.PAYMENT_HISTORY)],
+            [navigate(Screen.HOME, "back")],
+        ]
+    elif view.screen == Screen.PAYMENT_HISTORY:
+        text.extend(_payment_history(view, copy, language))
+        rows = [[navigate(Screen.PROFILE, "back")]]
+        if view.failed:
+            rows.insert(0, [navigate(Screen.PAYMENT_HISTORY, "payments_retry")])
     elif view.screen == Screen.LANGUAGE:
         rows = [
             [
