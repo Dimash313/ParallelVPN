@@ -54,6 +54,8 @@ jobs:
         run: uv run --no-sync pytest -v tests/core_fixtures/transactions.py
       - name: Run lifecycle reference-model tests
         run: uv run --no-sync pytest -q tests/lifecycle_fixtures/scenarios.py
+      - name: Run shared preview display resource tests
+        run: node --test --test-isolation=none design/preview/data.test.mjs
       - name: Run public site and cabinet fixture tests
         run: node --test --test-isolation=none apps/web-preview/check.mjs
       - name: Run admin preview fixture tests

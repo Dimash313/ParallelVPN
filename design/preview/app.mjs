@@ -398,12 +398,17 @@ async function shareReferral(link) {
   if (link.isConnected) await copyReferral(link, 'shareCopied');
 }
 
+function editableDevices() {
+  const devices = availableData.get('devices');
+  if (devices?.state === 'ready' || devices?.state === 'empty') return devices.value;
+}
+
 function openDeviceDialog(trigger) {
   const removal = trigger.dataset.action === 'remove';
-  const devices = availableData.get('devices');
-  if (!devices?.value || !['ready', 'empty'].includes(devices.state)) return;
-  const device = devices.value.items.find(item => String(item.id) === trigger.dataset.device);
-  if (removal ? !device : !devices.value.available) return;
+  const devices = editableDevices();
+  if (!devices) return;
+  const device = devices.items.find(item => String(item.id) === trigger.dataset.device);
+  if (removal ? !device : !devices.available) return;
   dialogTrigger = trigger;
   dialog.setAttribute('aria-labelledby', 'dialog-title');
   dialog.innerHTML = `<form id="device-form" data-removal="${device?.id || ''}">
@@ -490,9 +495,20 @@ document.addEventListener('submit', event => {
   }
   if (form.id === 'device-form') {
     event.preventDefault();
+    if (!dialog.open || form !== dialog.querySelector('form')) return;
+    const devices = editableDevices();
+    const addition = form.dataset.removal === '';
     const id = Number(form.dataset.removal);
-    mutate(form, id ? 'remove' : 'add', id || form.elements.kind.value, changed => {
-      if (!changed) {
+    const kind = form.elements.kind?.value;
+    const allowed = devices && (addition
+      ? devices.available > 0 && Object.hasOwn(kinds, kind)
+      : devices.items.some(device => device.id === id));
+    if (!allowed) {
+      form.querySelector('[role="status"]').textContent = t('writeFailed');
+      return;
+    }
+    mutate(form, addition ? 'add' : 'remove', addition ? kind : id, changed => {
+      if (changed !== true) {
         dialog.querySelector('[role="status"]').textContent = t('writeFailed');
         return;
       }
@@ -501,7 +517,7 @@ document.addEventListener('submit', event => {
       const summary = main.querySelector('[data-widget="deviceSummary"]') ?? main.querySelector('h1');
       loadRecords();
       summary?.focus({ preventScroll: true });
-      showNotice(t(id ? 'removed' : 'added'));
+      showNotice(t(addition ? 'added' : 'removed'));
     });
   }
 });
