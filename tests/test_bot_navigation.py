@@ -31,6 +31,14 @@ from parallel_bot.onboarding import (
     MembershipFixtures,
     MembershipSource,
 )
+from parallel_bot.registered_devices import (
+    DeviceInventory,
+    DevicePlatform,
+    DeviceSnapshot,
+    DeviceSource,
+    RegisteredDevice,
+    valid_devices,
+)
 from parallel_bot.router import create_router
 from parallel_bot.screens import Frame, Screen, View, render
 from parallel_bot.subscription import (
@@ -132,6 +140,7 @@ class Harness:
         onboarding: ChannelOnboarding | None = None,
         membership: MembershipSource | None = None,
         subscription: SubscriptionSource | None = None,
+        devices: DeviceSource | None = None,
         timeout: float = 2.0,
         transport_timeout: float = delivery.DEFAULT_TRANSPORT_TIMEOUT,
         max_sessions: int = DEFAULT_MAX_SESSIONS,
@@ -150,6 +159,7 @@ class Harness:
             onboarding=onboarding,
             membership_source=membership,
             subscription_source=subscription,
+            device_source=devices,
             read_timeout=timeout,
             reconcile_send=self.transport.reconcile_send,
             transport_timeout=transport_timeout,
@@ -1806,7 +1816,7 @@ def test_default_subscription_shows_unknown_without_claiming_usage(language: str
             for key in ("expiry", "traffic", "used_traffic", "remaining_traffic")
         )
         assert not any(copy["measured_at"] in line for line in lines)
-        assert h.labels() == [[copy["configure"]], [copy["back"]]]
+        assert h.labels() == [[copy["configure"]], [copy["registered_devices"]], [copy["back"]]]
         assert len(h.transport.edits) == edits + 1 and len(h.transport.sends) == 1
         assert h.current().message_id == original
 
@@ -1852,7 +1862,7 @@ def test_subscription_snapshot_is_localized_and_keeps_configure_back(
             ),
         ]
         assert PERIOD not in h.text() and "https://" not in h.text()
-        assert h.labels() == [[copy["configure"]], [copy["back"]]]
+        assert h.labels() == [[copy["configure"]], [copy["registered_devices"]], [copy["back"]]]
         await h.press(copy["configure"])
         assert copy["terms"] in h.text()
         await h.press(copy["back"])
@@ -2041,7 +2051,12 @@ def test_invalid_subscription_fails_closed_and_allows_retry(invalid: object) -> 
         copy = COPY["ru"]
         assert h.text().endswith(copy["subscription_failure"])
         assert copy["subscription_active"] not in h.text() and PERIOD not in h.text()
-        assert h.labels() == [[copy["subscription_retry"]], [copy["configure"]], [copy["back"]]]
+        assert h.labels() == [
+            [copy["subscription_retry"]],
+            [copy["configure"]],
+            [copy["registered_devices"]],
+            [copy["back"]],
+        ]
         source.snapshot = SUBSCRIPTION
         await h.press(copy["subscription_retry"])
         assert f"{copy['status']}: {copy['subscription_active']}" in h.text()
@@ -2251,3 +2266,488 @@ def test_subscription_requires_owned_current_callback_and_confirmed_loading_fram
         assert h.current().message_id == original and len(h.transport.sends) == 1
 
     asyncio.run(scenario())
+
+
+DEVICE_INVENTORY = DeviceInventory(
+    PERIOD,
+    (
+        RegisteredDevice(8, DevicePlatform.ANDROID, SNAPSHOT_AT - timedelta(days=1)),
+        RegisteredDevice(3, DevicePlatform.IOS),
+    ),
+    reserved_slots=1,
+    observed_at=SNAPSHOT_AT - timedelta(minutes=1),
+)
+DEVICE_SNAPSHOT = DeviceSnapshot(OWNER, SNAPSHOT_AT, PERIOD, 4, DEVICE_INVENTORY)
+
+
+class DeviceFixture:
+    def __init__(self, snapshot: DeviceSnapshot = DEVICE_SNAPSHOT) -> None:
+        self.snapshot = snapshot
+        self.reads: list[int] = []
+
+    async def read_devices(self, chat_id: int, /) -> DeviceSnapshot:
+        self.reads.append(chat_id)
+        return self.snapshot
+
+
+@pytest.mark.parametrize(
+    ("language", "counts", "first", "second", "registered"),
+    [
+        ("ru", "431", "Устройство 1 · Android", "Устройство 2 · iOS", "17.02.2032 12:45 UTC"),
+        ("en", "431", "Device 1 · Android", "Device 2 · iOS", "02/17/2032 12:45 UTC"),
+        (
+            "ar",
+            "٤٣١",
+            "الجهاز ١ · \u2066Android\u2069",
+            "الجهاز ٢ · \u2066iOS\u2069",
+            "\u2066١٧/٠٢/٢٠٣٢ ١٢:٤٥ UTC\u2069",
+        ),
+    ],
+)
+def test_registered_devices_localize_entries_slots_and_dates(
+    language: str,
+    counts: str,
+    first: str,
+    second: str,
+    registered: str,
+) -> None:
+    async def scenario() -> None:
+        source = DeviceFixture()
+        h = Harness(subscription=SubscriptionFixture(SUBSCRIPTION), devices=source)
+        await subscription_menu(h, language)
+        copy = COPY[language]
+        message_id = h.current().message_id
+        await h.press(copy["subscription"])
+        await h.press(copy["registered_devices"])
+        lines = h.text().splitlines()
+        assert lines[0] == copy["demo"] and copy["registered_devices"] in lines
+        for key, amount in zip(
+            ("device_capacity", "device_occupied", "device_available"), counts, strict=True
+        ):
+            assert f"{copy[key]}: {amount}" in lines
+        assert f"{first} · {copy['device_registered_at']}: {registered}" in lines
+        assert second in lines and copy["measurement_fresh"] in h.text()
+        assert PERIOD not in h.text() and "https://" not in h.text()
+        assert h.labels() == [[copy["back"]]] and source.reads == [OWNER]
+        await h.press(copy["back"])
+        assert copy["subscription_active"] in h.text()
+        await h.press(copy["configure"])
+        term = {"ru": "90 дней", "en": "90 days", "ar": "٩٠ يومًا"}[language]
+        await h.press(term)
+        assert copy["devices"] in h.text() and copy["registered_devices"] not in h.text()
+        assert sum(len(row) for row in h.labels()[:2]) == 10
+        assert len(h.transport.sends) == 1 and h.current().message_id == message_id
+        assert all(
+            edit.message_id == message_id and edit.parse_mode is None for edit in h.transport.edits
+        )
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("snapshot", "slots", "note"),
+    [
+        pytest.param(None, ("—", "—", "—"), "devices_unknown", id="unconfigured"),
+        pytest.param(
+            DeviceSnapshot(OWNER, SNAPSHOT_AT), ("—", "—", "—"), "devices_unknown", id="unknown"
+        ),
+        pytest.param(
+            replace(DEVICE_SNAPSHOT, inventory=None),
+            ("4", "—", "—"),
+            "devices_unknown",
+            id="capacity-only",
+        ),
+        pytest.param(
+            replace(DEVICE_SNAPSHOT, capacity=1, inventory=DeviceInventory(PERIOD, (), 0)),
+            ("1", "0", "1"),
+            "devices_empty",
+            id="confirmed-empty",
+        ),
+        pytest.param(
+            replace(DEVICE_SNAPSHOT, inventory=DeviceInventory(PERIOD, ())),
+            ("4", "—", "—"),
+            "devices_empty",
+            id="unknown-reservations",
+        ),
+        pytest.param(
+            replace(DEVICE_SNAPSHOT, capacity=None),
+            ("—", "3", "—"),
+            "measurement_fresh",
+            id="unknown-capacity",
+        ),
+        pytest.param(
+            replace(
+                DEVICE_SNAPSHOT,
+                capacity=3,
+                inventory=replace(DEVICE_INVENTORY, observed_at=SNAPSHOT_AT - timedelta(minutes=5)),
+            ),
+            ("3", "3", "0"),
+            "measurement_stale",
+            id="stale-full",
+        ),
+        pytest.param(
+            replace(
+                DEVICE_SNAPSHOT,
+                capacity=10,
+                inventory=DeviceInventory(
+                    PERIOD,
+                    tuple(RegisteredDevice(i, DevicePlatform.UNKNOWN) for i in range(1, 11)),
+                    0,
+                ),
+            ),
+            ("10", "10", "0"),
+            "device_platform_unknown",
+            id="ten-entries",
+        ),
+    ],
+)
+def test_registered_devices_distinguish_known_counts_from_missing(
+    snapshot: DeviceSnapshot | None,
+    slots: tuple[str, str, str],
+    note: str,
+) -> None:
+    async def scenario() -> None:
+        h = Harness(devices=DeviceFixture(snapshot) if snapshot is not None else None)
+        await h.start()
+        copy = COPY["ru"]
+        await h.press(copy["subscription"])
+        await h.press(copy["registered_devices"])
+        lines = h.text().splitlines()
+        for key, amount in zip(
+            ("device_capacity", "device_occupied", "device_available"), slots, strict=True
+        ):
+            assert f"{copy[key]}: {amount}" in lines
+        assert copy[note] in h.text() and h.labels() == [[copy["back"]]]
+        inventory = snapshot.inventory if snapshot is not None else None
+        rows = [line for line in lines if line.startswith("Устройство ")]
+        assert len(rows) == (len(inventory.entries) if inventory is not None else 0)
+        if note == "measurement_stale":
+            assert f"{copy['measured_at']}: 18.02.2032 12:40 UTC" in h.text()
+        if inventory is not None and inventory.observed_at is None:
+            assert copy["measurement_unknown"] in lines
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "snapshot",
+    [
+        pytest.param(replace(DEVICE_SNAPSHOT, chat_id=OWNER + 1), id="wrong-chat"),
+        pytest.param(replace(DEVICE_SNAPSHOT, period_id=None), id="unbound-facts"),
+        pytest.param(replace(DEVICE_SNAPSHOT, period_id="x" * 65), id="oversized-period"),
+        pytest.param(replace(DEVICE_SNAPSHOT, period_id=" "), id="blank-period"),
+        pytest.param(
+            replace(DEVICE_SNAPSHOT, as_of=SNAPSHOT_AT.replace(tzinfo=None)), id="naive-snapshot"
+        ),
+        pytest.param(replace(DEVICE_SNAPSHOT, capacity=False), id="bool-capacity"),
+        pytest.param(replace(DEVICE_SNAPSHOT, capacity=0), id="zero-capacity"),
+        pytest.param(replace(DEVICE_SNAPSHOT, capacity=11), id="high-capacity"),
+        pytest.param(
+            replace(DEVICE_SNAPSHOT, capacity=2), id="registrations-and-reservations-over-cap"
+        ),
+        pytest.param(
+            replace(DEVICE_SNAPSHOT, inventory=replace(DEVICE_INVENTORY, period_id="foreign")),
+            id="wrong-inventory-period",
+        ),
+        pytest.param(
+            replace(DEVICE_SNAPSHOT, inventory=replace(DEVICE_INVENTORY, reserved_slots=9)),
+            id="over-hard-limit",
+        ),
+        pytest.param(
+            replace(DEVICE_SNAPSHOT, inventory=replace(DEVICE_INVENTORY, reserved_slots=-1)),
+            id="negative-reservations",
+        ),
+        pytest.param(
+            replace(
+                DEVICE_SNAPSHOT,
+                inventory=replace(
+                    DEVICE_INVENTORY,
+                    observed_at=SNAPSHOT_AT + timedelta(seconds=30, microseconds=1),
+                ),
+            ),
+            id="future-skew",
+        ),
+        pytest.param(
+            replace(
+                DEVICE_SNAPSHOT,
+                inventory=replace(DEVICE_INVENTORY, entries=DEVICE_INVENTORY.entries[:1] * 2),
+            ),
+            id="duplicate",
+        ),
+        pytest.param(
+            replace(
+                DEVICE_SNAPSHOT,
+                inventory=replace(DEVICE_INVENTORY, entries=DEVICE_INVENTORY.entries[:1] * 11),
+            ),
+            id="oversized-list",
+        ),
+        pytest.param(
+            replace(
+                DEVICE_SNAPSHOT,
+                inventory=replace(
+                    DEVICE_INVENTORY, entries=(RegisteredDevice(0, DevicePlatform.IOS),)
+                ),
+            ),
+            id="invalid-id",
+        ),
+        pytest.param(
+            replace(
+                DEVICE_SNAPSHOT,
+                inventory=replace(
+                    DEVICE_INVENTORY,
+                    entries=(RegisteredDevice(1, cast(DevicePlatform, "<em>Android</em>")),),
+                ),
+            ),
+            id="raw-platform",
+        ),
+        pytest.param(
+            replace(
+                DEVICE_SNAPSHOT,
+                inventory=replace(
+                    DEVICE_INVENTORY,
+                    entries=(RegisteredDevice(1, DevicePlatform.IOS, SNAPSHOT_AT),),
+                ),
+            ),
+            id="registered-after-observation",
+        ),
+    ],
+)
+def test_registered_devices_reject_inconsistent_fixture_facts(snapshot: DeviceSnapshot) -> None:
+    assert not valid_devices(snapshot, OWNER, None)
+
+
+@pytest.mark.parametrize("problem", ["adapter", "wrong-type", "old-period"])
+def test_registered_devices_retry_keeps_subscription_binding(problem: str) -> None:
+    class Unreliable(DeviceFixture):
+        async def read_devices(self, chat_id: int, /) -> DeviceSnapshot:
+            snapshot = await super().read_devices(chat_id)
+            if len(self.reads) < 3:
+                if problem == "adapter":
+                    raise RuntimeError("synthetic source details")
+                if problem == "wrong-type":
+                    return cast(DeviceSnapshot, object())
+                return replace(
+                    snapshot,
+                    period_id="fixture-old-period",
+                    inventory=replace(DEVICE_INVENTORY, period_id="fixture-old-period"),
+                )
+            return snapshot
+
+    async def scenario() -> None:
+        source = Unreliable()
+        h = Harness(
+            subscription=SubscriptionFixture(SUBSCRIPTION), devices=source, max_read_tasks=1
+        )
+        await subscription_menu(h, "ar")
+        copy = COPY["ar"]
+        await h.press(copy["subscription"])
+        await h.press(copy["registered_devices"])
+        for _ in range(2):
+            assert h.text().endswith(copy["devices_unavailable"])
+            assert h.labels() == [[copy["devices_retry"]], [copy["back"]]]
+            assert (
+                "fixture-old-period" not in h.text() and "synthetic source details" not in h.text()
+            )
+            await h.press(copy["devices_retry"])
+        assert "Android" in h.text() and source.reads == [OWNER] * 3
+        assert len(h.transport.sends) == 1
+
+    asyncio.run(scenario())
+
+
+def test_registered_devices_require_owned_confirmed_frame_and_keep_onboarding() -> None:
+    async def deny_edit(request: EditMessageText) -> None:
+        raise TelegramNetworkError(request, "synthetic unconfirmed edit")
+
+    async def scenario() -> None:
+        membership = MutableMembership(Membership.MEMBER)
+        source = DeviceFixture()
+        h = Harness(
+            onboarding=ChannelOnboarding(enabled=True), membership=membership, devices=source
+        )
+        copy = COPY["ru"]
+        await h.start()
+        await h.press(copy["subscription"])
+        action = h.tap(copy["registered_devices"])
+        original = h.current().message_id
+        edits = len(h.transport.edits)
+        await h.feed(action.model_copy(update={"from_user": user(OWNER + 1)}))
+        await h.feed(action.model_copy(update={"message": message(99)}))
+        assert not source.reads and len(h.transport.edits) == edits
+        assert [a.text for a in h.transport.answers[-2:]] == [copy["stale"]] * 2
+
+        h.transport.before_edit = deny_edit
+        await h.feed(action)
+        await h.feed(action)
+        assert not source.reads and len(h.transport.edits) == edits + 1
+        assert h.transport.answers[-1].text == copy["stale"]
+        h.transport.before_edit = None
+        membership.state = Membership.NOT_MEMBER
+        await h.start()
+        await h.feed(action)
+        assert not source.reads and h.transport.answers[-1].text == copy["stale"]
+        await h.press(copy["subscription"])
+        await h.press(copy["registered_devices"])
+        assert "Android" in h.text() and source.reads == [OWNER]
+        assert membership.reads == [OWNER]
+        assert h.current().message_id == original and len(h.transport.sends) == 1
+
+    asyncio.run(scenario())
+
+
+def test_registered_devices_share_read_capacity_with_subscription() -> None:
+    async def scenario() -> None:
+        paused = PausedAttempt()
+        other = user(OWNER + 1)
+
+        class PendingSubscription(SubscriptionFixture):
+            async def read_subscription(self, chat_id: int, /) -> SubscriptionSnapshot:
+                snapshot = replace(await super().read_subscription(chat_id), chat_id=chat_id)
+                if chat_id == OWNER:
+                    await paused(snapshot)
+                return snapshot
+
+        devices = DeviceFixture(replace(DEVICE_SNAPSHOT, chat_id=other.id))
+        h = Harness(
+            subscription=PendingSubscription(SUBSCRIPTION), devices=devices, max_read_tasks=1
+        )
+        copy = COPY["ru"]
+        await h.start()
+        await h.start(other)
+        await h.feed(h.tap(copy["subscription"], actor=other))
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(h.press(copy["subscription"]))
+            await paused.entered.wait()
+            try:
+                await h.feed(h.tap(copy["registered_devices"], actor=other))
+                for _ in range(2):
+                    assert h.text(other.id).endswith(copy["devices_unavailable"])
+                    await h.feed(h.tap(copy["devices_retry"], actor=other))
+                assert h.text().endswith(copy["subscription_loading"]) and not devices.reads
+            finally:
+                paused.release.set()
+        await h.feed(h.tap(copy["devices_retry"], actor=other))
+        assert "Android" in h.text(other.id) and devices.reads == [other.id]
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+def test_registered_devices_read_holds_handler_slot() -> None:
+    async def scenario() -> None:
+        paused = PausedAttempt()
+
+        class PendingDevices(DeviceFixture):
+            async def read_devices(self, chat_id: int, /) -> DeviceSnapshot:
+                snapshot = await super().read_devices(chat_id)
+                await paused(snapshot)
+                return snapshot
+
+        source = PendingDevices()
+        h = Harness(devices=source, max_handlers=1, max_sessions=2)
+        copy = COPY["ru"]
+        await h.start()
+        await h.press(copy["subscription"])
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(h.press(copy["registered_devices"]))
+            await paused.entered.wait()
+            try:
+                loading = h.current()
+                acks, edits = len(h.transport.answers), len(h.transport.edits)
+                await asyncio.gather(h.start(user(OWNER + 1)), h.press(copy["back"]))
+                assert h.current() is loading and source.reads == [OWNER]
+                assert len(h.transport.answers) == acks and len(h.transport.edits) == edits
+                assert len(h.transport.sends) == 1
+            finally:
+                paused.release.set()
+        assert "Android" in h.text()
+        await h.start(user(OWNER + 2))
+        assert set(h.transport.messages) == {OWNER, OWNER + 2}
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+def test_explicit_no_subscription_does_not_offer_device_inventory() -> None:
+    async def scenario() -> None:
+        subscription = SubscriptionFixture(
+            SubscriptionSnapshot(OWNER, SNAPSHOT_AT, SubscriptionStatus.NONE)
+        )
+        source = DeviceFixture()
+        h = Harness(subscription=subscription, devices=source)
+        copy = COPY["ru"]
+        await h.start()
+        await h.press(copy["subscription"])
+        assert copy["subscription_none"] in h.text()
+        assert h.labels() == [[copy["configure"]], [copy["back"]]] and not source.reads
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("interruption", ["back", "cancel", "timeout"])
+def test_late_registered_devices_cannot_replace_newer_frame(
+    interruption: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scenario() -> None:
+        paused = PausedAttempt()
+        expire = asyncio.Event()
+
+        class PendingDevices(DeviceFixture):
+            async def read_devices(self, chat_id: int, /) -> DeviceSnapshot:
+                snapshot = await super().read_devices(chat_id)
+                if len(self.reads) == 1:
+                    await paused(snapshot)
+                    return snapshot
+                return replace(snapshot, inventory=DeviceInventory(PERIOD, (), 0))
+
+        async def controlled_wait(
+            tasks: tuple[asyncio.Task[navigation.FixtureResult], ...],
+            *,
+            timeout: float,
+        ) -> tuple[
+            set[asyncio.Task[navigation.FixtureResult]], set[asyncio.Task[navigation.FixtureResult]]
+        ]:
+            if not paused.entered.is_set():
+                await paused.entered.wait()
+                await expire.wait()
+                timeout = 0
+            return await asyncio.wait(tasks, timeout=timeout)
+
+        if interruption == "timeout":
+            monkeypatch.setattr(navigation, "wait", controlled_wait)
+
+        source = PendingDevices()
+        h = Harness(devices=source, max_handlers=2, max_read_tasks=1)
+        copy = COPY["ru"]
+        await h.start()
+        await h.press(copy["subscription"])
+        async with asyncio.TaskGroup() as tasks:
+            read = tasks.create_task(h.press(copy["registered_devices"]))
+            await paused.entered.wait()
+            try:
+                assert h.text().endswith(copy["devices_loading"])
+                if interruption == "timeout":
+                    expire.set()
+                    await read
+                    retry = copy["devices_retry"]
+                else:
+                    if interruption == "cancel":
+                        read.cancel()
+                        with pytest.raises(asyncio.CancelledError):
+                            await read
+                    await h.press(copy["back"])
+                    assert copy["subscription_unknown"] in h.text()
+                    retry = copy["registered_devices"]
+                await paused.cancelled.wait()
+                await h.press(retry)
+                assert h.text().endswith(copy["devices_unavailable"]) and source.reads == [OWNER]
+                unavailable = h.current()
+            finally:
+                paused.release.set()
+        await paused.finished.wait()
+        await asyncio.sleep(0)  # Allow the completed task to release its slot.
+        assert h.current() is unavailable
+        assert all("Android" not in (edit.text or "") for edit in h.transport.edits)
+        await h.press(copy["devices_retry"])
+        assert copy["devices_empty"] in h.text() and source.reads == [OWNER, OWNER]
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
