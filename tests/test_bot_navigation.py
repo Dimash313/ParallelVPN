@@ -59,6 +59,7 @@ from parallel_bot.subscription import (
     SubscriptionStatus,
     UsageMeasurement,
 )
+from parallel_bot.trial import TrialSnapshot, TrialSource, TrialStatus
 
 OWNER = 101
 DATE = datetime(2026, 1, 1, tzinfo=UTC)
@@ -153,6 +154,7 @@ class Harness:
         subscription: SubscriptionSource | None = None,
         devices: DeviceSource | None = None,
         payments: PaymentHistorySource | None = None,
+        trial: TrialSource | None = None,
         timeout: float = 2.0,
         transport_timeout: float = delivery.DEFAULT_TRANSPORT_TIMEOUT,
         max_sessions: int = DEFAULT_MAX_SESSIONS,
@@ -173,6 +175,7 @@ class Harness:
             subscription_source=subscription,
             device_source=devices,
             payment_history_source=payments,
+            trial_source=trial,
             read_timeout=timeout,
             reconcile_send=self.transport.reconcile_send,
             transport_timeout=transport_timeout,
@@ -1829,7 +1832,12 @@ def test_default_subscription_shows_unknown_without_claiming_usage(language: str
             for key in ("expiry", "traffic", "used_traffic", "remaining_traffic")
         )
         assert not any(copy["measured_at"] in line for line in lines)
-        assert h.labels() == [[copy["configure"]], [copy["registered_devices"]], [copy["back"]]]
+        assert h.labels() == [
+            [copy["configure"]],
+            [copy["registered_devices"]],
+            [copy["trial"]],
+            [copy["back"]],
+        ]
         assert len(h.transport.edits) == edits + 1 and len(h.transport.sends) == 1
         assert h.current().message_id == original
 
@@ -1875,7 +1883,12 @@ def test_subscription_snapshot_is_localized_and_keeps_configure_back(
             ),
         ]
         assert PERIOD not in h.text() and "https://" not in h.text()
-        assert h.labels() == [[copy["configure"]], [copy["registered_devices"]], [copy["back"]]]
+        assert h.labels() == [
+            [copy["configure"]],
+            [copy["registered_devices"]],
+            [copy["trial"]],
+            [copy["back"]],
+        ]
         await h.press(copy["configure"])
         assert copy["terms"] in h.text()
         await h.press(copy["back"])
@@ -2068,6 +2081,7 @@ def test_invalid_subscription_fails_closed_and_allows_retry(invalid: object) -> 
             [copy["subscription_retry"]],
             [copy["configure"]],
             [copy["registered_devices"]],
+            [copy["trial"]],
             [copy["back"]],
         ]
         source.snapshot = SUBSCRIPTION
@@ -2690,7 +2704,10 @@ def test_explicit_no_subscription_does_not_offer_device_inventory() -> None:
         await h.start()
         await h.press(copy["subscription"])
         assert copy["subscription_none"] in h.text()
-        assert h.labels() == [[copy["configure"]], [copy["back"]]] and not source.reads
+        assert (
+            h.labels() == [[copy["configure"]], [copy["trial"]], [copy["back"]]]
+            and not source.reads
+        )
 
     asyncio.run(scenario())
 
@@ -3167,5 +3184,338 @@ def test_late_payment_history_is_discarded_and_shared_slot_recovers(
         assert all("USD" not in (edit.text or "") for edit in h.transport.edits)
         await h.press(copy["payments_retry"])
         assert h.text().endswith(copy["payments_empty"]) and source.reads == [OWNER, OWNER]
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+ELIGIBLE_TRIAL = TrialSnapshot(OWNER, SNAPSHOT_AT, TrialStatus.ELIGIBLE, SNAPSHOT_AT)
+
+
+class TrialFixture:
+    def __init__(self, snapshot: TrialSnapshot = ELIGIBLE_TRIAL) -> None:
+        self.snapshot = snapshot
+        self.reads: list[int] = []
+
+    async def read_trial(self, chat_id: int, /) -> TrialSnapshot:
+        self.reads.append(chat_id)
+        return self.snapshot
+
+
+@pytest.mark.parametrize("status", list(TrialStatus))
+@pytest.mark.parametrize("language", ["ru", "en", "ar"])
+def test_trial_status_is_localized_read_only_and_returns_to_subscription(
+    status: TrialStatus, language: str
+) -> None:
+    async def scenario() -> None:
+        checked_at = (
+            SNAPSHOT_AT if status in (TrialStatus.ELIGIBLE, TrialStatus.INELIGIBLE) else None
+        )
+        source = TrialFixture(TrialSnapshot(OWNER, SNAPSHOT_AT, status, checked_at))
+        h = Harness(trial=source)
+        await subscription_menu(h, language)
+        copy = COPY[language]
+        message_id = h.current().message_id
+        await h.press(copy["subscription"])
+        action = h.tap(copy["trial"])
+        await h.feed(action)
+        assert h.text().split("\n\n") == [copy["demo"], copy["trial"], copy[f"trial_{status}"]]
+        assert h.labels() == [[copy["back"]]] and source.reads == [OWNER]
+        markup = h.current().reply_markup
+        assert markup is not None and all(
+            button.url is None for row in markup.inline_keyboard for button in row
+        )
+        await h.feed(action)
+        assert h.transport.answers[-1].text == copy["stale"] and source.reads == [OWNER]
+        await h.press(copy["back"])
+        assert copy["subscription"] in h.text()
+        assert h.labels() == [
+            [copy["configure"]],
+            [copy["registered_devices"]],
+            [copy["trial"]],
+            [copy["back"]],
+        ]
+        assert h.current().message_id == message_id and len(h.transport.sends) == 1
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "subscription", [SubscriptionStatus.ACTIVE, SubscriptionStatus.NONE, SubscriptionStatus.UNKNOWN]
+)
+def test_trial_default_unknown_regardless_of_subscription(subscription: SubscriptionStatus) -> None:
+    async def scenario() -> None:
+        source = SubscriptionFixture(SubscriptionSnapshot(OWNER, SNAPSHOT_AT, subscription))
+        h = Harness(subscription=source)
+        copy = COPY["ru"]
+        await h.start(user(language="ar"))
+        await h.press(copy["subscription"])
+        assert copy[f"subscription_{subscription}"] in h.text()
+        edits = len(h.transport.edits)
+        await h.press(copy["trial"])
+        assert h.text().split("\n\n") == [copy["demo"], copy["trial"], copy["trial_unknown"]]
+        assert len(h.transport.edits) == edits + 1 and h.labels() == [[copy["back"]]]
+        await h.press(copy["back"])
+        assert copy[f"subscription_{subscription}"] in h.text() and source.reads == [OWNER, OWNER]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "snapshot",
+    [
+        pytest.param(object(), id="wrong-type"),
+        pytest.param(replace(ELIGIBLE_TRIAL, chat_id=OWNER + 1), id="wrong-owner"),
+        pytest.param(
+            replace(ELIGIBLE_TRIAL, status=cast(TrialStatus, "eligible")), id="raw-status"
+        ),
+        pytest.param(
+            replace(ELIGIBLE_TRIAL, as_of=SNAPSHOT_AT.replace(tzinfo=None)), id="naive-snapshot"
+        ),
+        pytest.param(
+            replace(ELIGIBLE_TRIAL, checked_at=SNAPSHOT_AT.replace(tzinfo=None)), id="naive-check"
+        ),
+        pytest.param(replace(ELIGIBLE_TRIAL, status=TrialStatus.PENDING), id="pending-with-check"),
+        pytest.param(replace(ELIGIBLE_TRIAL, status=TrialStatus.UNKNOWN), id="unknown-with-check"),
+        pytest.param(replace(ELIGIBLE_TRIAL, checked_at=None), id="eligible-without-check"),
+        pytest.param(
+            replace(ELIGIBLE_TRIAL, status=TrialStatus.INELIGIBLE, checked_at=None),
+            id="ineligible-without-check",
+        ),
+        pytest.param(
+            replace(ELIGIBLE_TRIAL, checked_at=SNAPSHOT_AT + timedelta(microseconds=1)),
+            id="future-check",
+        ),
+        pytest.param(
+            replace(ELIGIBLE_TRIAL, checked_at=SNAPSHOT_AT - timedelta(minutes=5)),
+            id="stale-at-boundary",
+        ),
+        pytest.param(
+            replace(
+                ELIGIBLE_TRIAL,
+                status=TrialStatus.INELIGIBLE,
+                checked_at=SNAPSHOT_AT - timedelta(minutes=6),
+            ),
+            id="stale-ineligible",
+        ),
+    ],
+)
+def test_trial_rejects_invalid_snapshot_and_recovers_with_fresh_retry(snapshot: object) -> None:
+    async def scenario() -> None:
+        source = TrialFixture(cast(TrialSnapshot, snapshot))
+        h = Harness(trial=source, max_read_tasks=1)
+        await subscription_menu(h, "ar")
+        copy = COPY["ar"]
+        await h.press(copy["subscription"])
+        await h.press(copy["trial"])
+        assert h.text().endswith(copy["trial_unavailable"])
+        assert h.labels() == [[copy["trial_retry"]], [copy["back"]]]
+        source.snapshot = replace(
+            ELIGIBLE_TRIAL,
+            checked_at=SNAPSHOT_AT - timedelta(minutes=5) + timedelta(microseconds=1),
+        )
+        await h.press(copy["trial_retry"])
+        assert h.text().endswith(copy["trial_eligible"]) and source.reads == [OWNER, OWNER]
+
+    asyncio.run(scenario())
+
+
+def test_trial_retry_cannot_override_known_subscription_with_eligible_fixture() -> None:
+    async def scenario() -> None:
+        trial = TrialFixture()
+        h = Harness(subscription=SubscriptionFixture(SUBSCRIPTION), trial=trial)
+        copy = COPY["ru"]
+        await h.start()
+        await h.press(copy["subscription"])
+        assert copy["subscription_active"] in h.text()
+        await h.press(copy["trial"])
+        assert h.text().endswith(copy["trial_unavailable"])
+        await h.press(copy["trial_retry"])
+        assert h.text().endswith(copy["trial_unavailable"]) and trial.reads == [OWNER] * 2
+        trial.snapshot = replace(ELIGIBLE_TRIAL, status=TrialStatus.INELIGIBLE)
+        await h.press(copy["trial_retry"])
+        assert h.text().endswith(copy["trial_ineligible"])
+        await h.press(copy["back"])
+        assert (
+            copy["subscription_active"] in h.text() and copy["registered_devices"] in h.labels()[1]
+        )
+
+    asyncio.run(scenario())
+
+
+def test_trial_requires_admitted_owned_chat_and_confirmed_loading() -> None:
+    async def uncertain_edit(request: EditMessageText) -> None:
+        raise TelegramNetworkError(request, "synthetic unconfirmed edit")
+
+    async def scenario() -> None:
+        source = TrialFixture()
+        membership = MutableMembership(Membership.NOT_MEMBER)
+        h = Harness(onboarding=ChannelOnboarding(enabled=True), membership=membership, trial=source)
+        copy = COPY["ru"]
+        await h.start()
+        assert copy["membership_not_member"] in h.text() and not source.reads
+        assert all(copy["subscription"] not in row for row in h.labels())
+        membership.state = Membership.MEMBER
+        await h.press(copy["membership_check"])
+        await h.press(copy["subscription"])
+        action = h.tap(copy["trial"])
+        edits = len(h.transport.edits)
+        await h.feed(action.model_copy(update={"from_user": user(OWNER + 1)}))
+        await h.feed(action.model_copy(update={"message": message(99)}))
+        assert not source.reads and len(h.transport.edits) == edits
+        assert [answer.text for answer in h.transport.answers[-2:]] == [copy["stale"]] * 2
+
+        h.transport.before_edit = uncertain_edit
+        await h.feed(action)
+        await h.feed(action)
+        assert not source.reads and len(h.transport.edits) == edits + 1
+        assert h.transport.answers[-1].text == copy["stale"]
+        h.transport.before_edit = None
+        await h.start()
+        await h.press(copy["subscription"])
+        await h.press(copy["trial"])
+        assert h.text().endswith(copy["trial_eligible"]) and source.reads == [OWNER]
+        assert membership.reads == [OWNER, OWNER] and len(h.transport.sends) == 1
+
+    asyncio.run(scenario())
+
+
+def test_trial_adapter_failure_is_redacted_and_retry_reuses_read_slot() -> None:
+    class FailingTrial(TrialFixture):
+        async def read_trial(self, chat_id: int, /) -> TrialSnapshot:
+            result = await super().read_trial(chat_id)
+            if len(self.reads) == 1:
+                raise RuntimeError("synthetic private adapter detail")
+            return result
+
+    async def scenario() -> None:
+        source = FailingTrial(TrialSnapshot(OWNER, SNAPSHOT_AT, TrialStatus.PENDING))
+        h = Harness(trial=source, max_read_tasks=1)
+        await subscription_menu(h, "en")
+        copy = COPY["en"]
+        await h.press(copy["subscription"])
+        await h.press(copy["trial"])
+        assert h.text().endswith(copy["trial_unavailable"])
+        assert h.labels() == [[copy["trial_retry"]], [copy["back"]]]
+        assert all(
+            "synthetic private adapter detail" not in (edit.text or "")
+            for edit in h.transport.edits
+        )
+        await h.press(copy["trial_retry"])
+        assert h.text().endswith(copy["trial_pending"]) and source.reads == [OWNER, OWNER]
+
+    asyncio.run(scenario())
+
+
+def test_trial_share_read_and_handler_capacity_with_payment_history() -> None:
+    async def scenario() -> None:
+        paused = PausedAttempt()
+        other = user(OWNER + 1)
+
+        class PendingTrial(TrialFixture):
+            async def read_trial(self, chat_id: int, /) -> TrialSnapshot:
+                result = await super().read_trial(chat_id)
+                await paused(result)
+                return result
+
+        payments = PaymentFixture(replace(PAYMENT_HISTORY, chat_id=other.id))
+        source = PendingTrial()
+        h = Harness(payments=payments, trial=source, max_read_tasks=1, max_handlers_per_session=1)
+        copy = COPY["ru"]
+        await h.start()
+        await h.start(other)
+        await h.press(copy["subscription"])
+        await h.feed(h.tap(copy["profile"], actor=other))
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(h.press(copy["trial"]))
+            await paused.entered.wait()
+            try:
+                loading = h.current()
+                edits = len(h.transport.edits)
+                await h.press(copy["back"])
+                assert h.current() is loading and len(h.transport.edits) == edits
+                await h.feed(h.tap(copy["payment_history"], actor=other))
+                assert (
+                    h.text(other.id).endswith(copy["payments_unavailable"]) and not payments.reads
+                )
+                assert h.text().endswith(copy["trial_loading"]) and source.reads == [OWNER]
+            finally:
+                paused.release.set()
+        await h.feed(h.tap(copy["payments_retry"], actor=other))
+        assert copy["payment_paid"] in h.text(other.id) and payments.reads == [other.id]
+        assert h.text().endswith(copy["trial_eligible"])
+        await h.press(copy["back"])
+        assert copy["subscription"] in h.text()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+@pytest.mark.parametrize("interruption", ["back", "cancel", "timeout"])
+def test_late_trial_result_cannot_replace_newer_frame(
+    interruption: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scenario() -> None:
+        paused = PausedAttempt()
+        expire = asyncio.Event()
+
+        class PendingTrial(TrialFixture):
+            async def read_trial(self, chat_id: int, /) -> TrialSnapshot:
+                result = await super().read_trial(chat_id)
+                if len(self.reads) == 1:
+                    await paused(result)
+                    return result
+                return TrialSnapshot(chat_id, SNAPSHOT_AT, TrialStatus.PENDING)
+
+        async def controlled_wait(
+            tasks: tuple[asyncio.Task[navigation.FixtureResult], ...],
+            *,
+            timeout: float,
+        ) -> tuple[
+            set[asyncio.Task[navigation.FixtureResult]], set[asyncio.Task[navigation.FixtureResult]]
+        ]:
+            if not paused.entered.is_set():
+                await paused.entered.wait()
+                await expire.wait()
+                timeout = 0
+            return await asyncio.wait(tasks, timeout=timeout)
+
+        if interruption == "timeout":
+            monkeypatch.setattr(navigation, "wait", controlled_wait)
+
+        source = PendingTrial()
+        h = Harness(trial=source, max_read_tasks=1, max_handlers_per_session=2)
+        copy = COPY["ru"]
+        await h.start()
+        await h.press(copy["subscription"])
+        async with asyncio.TaskGroup() as tasks:
+            read = tasks.create_task(h.press(copy["trial"]))
+            await paused.entered.wait()
+            try:
+                assert h.text().endswith(copy["trial_loading"])
+                if interruption == "timeout":
+                    expire.set()
+                    await read
+                    assert h.text().endswith(copy["trial_unavailable"])
+                    retry = copy["trial_retry"]
+                else:
+                    if interruption == "cancel":
+                        read.cancel()
+                        with pytest.raises(asyncio.CancelledError):
+                            await read
+                    await h.press(copy["back"])
+                    assert copy["subscription"] in h.text()
+                    retry = copy["trial"]
+                await paused.cancelled.wait()
+                await h.press(retry)
+                assert h.text().endswith(copy["trial_unavailable"]) and source.reads == [OWNER]
+                unavailable = h.current()
+            finally:
+                paused.release.set()
+        await paused.finished.wait()
+        await asyncio.sleep(0)  # Run the completed task's slot release callback.
+        assert h.current() is unavailable
+        assert all(copy["trial_eligible"] not in (edit.text or "") for edit in h.transport.edits)
+        await h.press(copy["trial_retry"])
+        assert h.text().endswith(copy["trial_pending"]) and source.reads == [OWNER, OWNER]
 
     asyncio.run(asyncio.wait_for(scenario(), timeout=2))

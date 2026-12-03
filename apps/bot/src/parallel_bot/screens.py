@@ -13,6 +13,7 @@ from parallel_bot.onboarding import Membership
 from parallel_bot.payment_history import PaymentHistory, SampleAmount
 from parallel_bot.registered_devices import DevicePlatform, DeviceSnapshot
 from parallel_bot.subscription import FRESH_FOR, SubscriptionSnapshot, SubscriptionStatus
+from parallel_bot.trial import TrialStatus
 
 CALLBACK_PREFIX = "pv:"
 
@@ -20,6 +21,7 @@ CALLBACK_PREFIX = "pv:"
 class Screen(StrEnum):
     HOME = "home"
     SUBSCRIPTION = "subscription"
+    TRIAL = "trial"
     TERMS = "terms"
     DEVICES = "devices"
     REGISTERED_DEVICES = "registered_devices"
@@ -48,6 +50,8 @@ class View:
     devices: DeviceSnapshot | None = None
     device_period_id: str | None = None
     payment_history: PaymentHistory | None = None
+    trial_status: TrialStatus = TrialStatus.UNKNOWN
+    subscription_present: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,6 +270,37 @@ def render(view: View, language: str, *, channel_url: str) -> Frame:
             )
         if view.failed:
             rows.insert(0, [navigate(Screen.SUBSCRIPTION, "subscription_retry")])
+        if not view.loading:
+            subscription_present = subscription is not None and (
+                subscription.period_id is not None
+                or subscription.status
+                in (
+                    SubscriptionStatus.ACTIVE,
+                    SubscriptionStatus.EXHAUSTED,
+                    SubscriptionStatus.EXPIRED,
+                    SubscriptionStatus.HELD,
+                )
+            )
+            rows.insert(
+                -1,
+                [
+                    (
+                        copy["trial"],
+                        View(Screen.TRIAL, selection, subscription_present=subscription_present),
+                    )
+                ],
+            )
+    elif view.screen == Screen.TRIAL:
+        if view.loading:
+            text.append(copy["trial_loading"])
+        elif view.failed:
+            text.append(copy["trial_unavailable"])
+        else:
+            text.append(copy[f"trial_{view.trial_status}"])
+        rows = [[navigate(Screen.SUBSCRIPTION, "back")]]
+        if view.failed:
+            retry = View(Screen.TRIAL, selection, subscription_present=view.subscription_present)
+            rows.insert(0, [(copy["trial_retry"], retry)])
     elif view.screen == Screen.REGISTERED_DEVICES:
         text.extend(_registered_devices(view, copy, language))
         rows = [[navigate(Screen.SUBSCRIPTION, "back")]]
