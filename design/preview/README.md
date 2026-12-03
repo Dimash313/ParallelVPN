@@ -89,8 +89,17 @@ can supply the same display-shaped methods:
   `promo` with a sample code. These actions affect only the local session.
 
 The reader aborts the previous batch during navigation or retry and
-discards late results even if an adapter ignores cancellation. The UI
-renders the supplied status and values. Subscription lifecycle,
+discards late results even if an adapter ignores cancellation. The shared
+reader validates and copies display fields before Mini App or web cabinet
+rendering. Malformed outcomes produce the existing retryable error state.
+Unknown values remain absent, explicit zero is displayed, and stale
+snapshots retain their date label. Display limits are 80 characters per label,
+10 device slots, 100 payment entries and 10⁹ for traffic and sample amounts.
+Prices are shown only in the explicit
+synthetic quote scenario. Run the required regressions from the repository
+root with `node --test --test-isolation=none design/preview/data.test.mjs`.
+
+Subscription lifecycle,
 eligibility, attribution, money movement and authorization are outside
 this display interface.
 
