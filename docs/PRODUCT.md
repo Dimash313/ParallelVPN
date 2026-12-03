@@ -5,6 +5,7 @@ ParallelVPN is a Telegram-first commercial VPN subscription product for lawful p
 
 ## Product surfaces (proposed launch requirements)
 P01–P07 are proposed requirements, not implemented or independently approved capabilities. P08 Acquisition is a founder-approved mandatory launch requirement; detailed policy and implementation acceptance remain open. Their acceptance and open decisions are tracked in STATE.md.
+
 | ID | Surface | Required capabilities |
 |---|---|---|
 | P01 | Telegram bot | Onboarding, account status, trial eligibility, plan and renewal navigation, connect page, support, language, payment confirmations, notification preferences, referrals. Edit the navigation message where feasible; fallback to a new message when editing fails. |
@@ -14,7 +15,6 @@ P01–P07 are proposed requirements, not implemented or independently approved c
 | P05 | Connect page | Platform selection, compatibility information, official client references, access status and protected subscription management. Client-dependent behavior must be verified. |
 | P06 | Admin | Role-limited users, subscriptions, device limits, traffic, plans, payment reconciliation, support, health, promotions, notifications and audit records. |
 | P07 | Core | Identity, entitlements, lifecycle, provider adapter, transactional commerce, localization, notifications, observability. |
-
 | P08 | Acquisition | Advertising campaign links, source/contractor, target/unit cost/budget and lifecycle; unique verified new-user attribution separate from referrals; assigned partner aggregate progress; owner cohort and financial analytics. |
 
 ## Acquisition — mandatory launch requirement
