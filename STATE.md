@@ -129,3 +129,6 @@ at that revision. The synchronized head received a targeted integration PASS. [I
 Representative Android Chrome and Telegram WebView measurements, approval of
 performance budgets, complete manual accessibility validation, independent
 exact-head review and founder visual approval remain open for G02.
+
+## Founder decision addendum — 2026-12-03, cycle 039
+D15 / P08 **ParallelVPN Acquisition**: mandatory commercial-launch scope approved by founder, [Founder decision #117](https://github.com/Dimash313/ParallelVPN/issues/117). Detailed P-ACQ policies, versioned acceptance, assigned implementation and independent review pending. G06/G07/G08/G09/G10 dependency track recorded in ROADMAP.md. This addendum does not update the historical cycle 033 CI checkpoint or authorize implementation, runtime/schema, ad spending, actual data collection or payouts. PR #114 is merged at `53f4b663067bbf7130a3554835eb66d386aab653`; the Acquisition documentation awaits scoped review. I1-GATE-01/TIME and all existing release gates unchanged.
