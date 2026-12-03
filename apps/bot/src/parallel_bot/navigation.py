@@ -29,6 +29,7 @@ from parallel_bot.payment_history import PaymentHistory, PaymentHistorySource, v
 from parallel_bot.registered_devices import DeviceSnapshot, DeviceSource, valid_devices
 from parallel_bot.screens import Frame, Screen, View, render
 from parallel_bot.subscription import SubscriptionSnapshot, SubscriptionSource, valid_subscription
+from parallel_bot.trial import TrialSnapshot, TrialSource, TrialStatus, valid_trial
 
 DEFAULT_MAX_SESSIONS = 1024
 DEFAULT_MAX_ACK_TASKS = 32
@@ -36,7 +37,9 @@ DEFAULT_MAX_READ_TASKS = 16
 DEFAULT_MAX_HANDLERS = 64
 DEFAULT_MAX_HANDLERS_PER_SESSION = 4
 
-type FixtureResult = Quote | Membership | SubscriptionSnapshot | DeviceSnapshot | PaymentHistory
+type FixtureResult = (
+    Quote | Membership | SubscriptionSnapshot | DeviceSnapshot | PaymentHistory | TrialSnapshot
+)
 
 
 class NavigationTransport(MessageTransport, Protocol):
@@ -102,6 +105,7 @@ class BotNavigation:
         subscription_source: SubscriptionSource | None = None,
         device_source: DeviceSource | None = None,
         payment_history_source: PaymentHistorySource | None = None,
+        trial_source: TrialSource | None = None,
         read_timeout: float = 2.0,
         reconcile_send: SendReconciler | None = None,
         transport_timeout: float = DEFAULT_TRANSPORT_TIMEOUT,
@@ -130,6 +134,7 @@ class BotNavigation:
         self._subscriptions = subscription_source
         self._devices = device_source
         self._payments = payment_history_source
+        self._trial = trial_source
         self._read_timeout = read_timeout
         self._reconcile_send = reconcile_send
         self._transport_timeout = transport_timeout
@@ -237,6 +242,7 @@ class BotNavigation:
                 (view.screen == Screen.SUBSCRIPTION and self._subscriptions is not None)
                 or (view.screen == Screen.REGISTERED_DEVICES and self._devices is not None)
                 or (view.screen == Screen.PAYMENT_HISTORY and self._payments is not None)
+                or (view.screen == Screen.TRIAL and self._trial is not None)
             ):
                 view = replace(view, loading=True)
             next_frame = self._render(view, language)
@@ -298,6 +304,9 @@ class BotNavigation:
         if view.screen == Screen.PAYMENT_HISTORY:
             assert self._payments is not None
             return await self._payments.read_payment_history(user_id)
+        if view.screen == Screen.TRIAL:
+            assert self._trial is not None
+            return await self._trial.read_trial(user_id)
         return await self._source.read_quote(view.selection)
 
     async def _bounded_result(self, task: Task[FixtureResult]) -> FixtureResult | None:
@@ -348,6 +357,19 @@ class BotNavigation:
                 )
                 final = replace(
                     view, payment_history=history, loading=False, failed=history is None
+                )
+            elif view.screen == Screen.TRIAL:
+                status = (
+                    result.status
+                    if isinstance(result, TrialSnapshot)
+                    and valid_trial(result, user_id, subscription_present=view.subscription_present)
+                    else None
+                )
+                final = replace(
+                    view,
+                    trial_status=status if status is not None else TrialStatus.UNKNOWN,
+                    loading=False,
+                    failed=status is None,
                 )
             else:
                 final = (
