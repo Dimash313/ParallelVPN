@@ -25,6 +25,8 @@ from parallel_bot.onboarding import (
 )
 from parallel_bot.screens import Frame, Screen, View, render
 
+DEFAULT_MAX_SESSIONS = 1024
+
 
 class NavigationTransport(MessageTransport, Protocol):
     async def answer(self, request: AnswerCallbackQuery, /) -> None: ...
@@ -51,6 +53,8 @@ def _consume_read(task: Task[Quote | Membership]) -> None:
 
 
 class BotNavigation:
+    """Keep admitted private chats for the lifetime of one offline event loop."""
+
     def __init__(
         self,
         transport: NavigationTransport,
@@ -61,11 +65,14 @@ class BotNavigation:
         read_timeout: float = 2.0,
         reconcile_send: SendReconciler | None = None,
         transport_timeout: float = DEFAULT_TRANSPORT_TIMEOUT,
+        max_sessions: int = DEFAULT_MAX_SESSIONS,
     ) -> None:
         if not isfinite(read_timeout) or read_timeout <= 0:
             raise ValueError("Fixture read timeout must be finite and positive")
         if not isfinite(transport_timeout) or transport_timeout <= 0:
             raise ValueError("Transport timeout must be finite and positive")
+        if type(max_sessions) is not int or max_sessions <= 0:
+            raise ValueError("Session capacity must be a positive integer")
         self._transport = transport
         self._source = source if source is not None else FixtureSource()
         self._onboarding = onboarding if onboarding is not None else ChannelOnboarding()
@@ -75,6 +82,7 @@ class BotNavigation:
         self._read_timeout = read_timeout
         self._reconcile_send = reconcile_send
         self._transport_timeout = transport_timeout
+        self._max_sessions = max_sessions
         self._sessions: dict[int, Session] = {}
 
     async def start(self, message: Message) -> None:
@@ -82,7 +90,13 @@ class BotNavigation:
         if user is None or user.is_bot or not _owns_chat(message, user.id):
             return
         chat_id = message.chat.id
-        session = self._sessions.setdefault(chat_id, Session())
+        session = self._sessions.get(chat_id)
+        if session is None:
+            # Check and reserve before awaiting within this event loop.
+            if len(self._sessions) >= self._max_sessions:
+                return
+            session = Session()
+            self._sessions[chat_id] = session
         async with session.lock:
             gated = (
                 self._onboarding.enabled
