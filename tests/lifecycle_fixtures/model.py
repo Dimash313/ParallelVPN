@@ -56,11 +56,19 @@ class Successor:
 
 
 @dataclass(frozen=True)
+class Usage:
+    period_id: str
+    observed_at: datetime
+    used: int
+
+
+@dataclass(frozen=True)
 class Grant:
     predecessor: Period
     successor: Successor | None = None
     held: bool = False
     revoked: bool = False
+    usage_history: tuple[Usage, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -73,13 +81,6 @@ class Authority:
     @property
     def admits(self) -> bool:
         return self.authorized and not self.blocked
-
-
-@dataclass(frozen=True)
-class Usage:
-    period_id: str
-    observed_at: datetime
-    used: int
 
 
 @dataclass(frozen=True)
@@ -153,18 +154,49 @@ def _term(grant: Grant, now: datetime) -> tuple[State, Period | None]:
     return State.EXPIRED, None
 
 
-def _quota(period: Period, observe: Usage | None, now: datetime) -> tuple[Freshness, int | None]:
+def _retained_usage(grant: Grant, period: Period) -> Usage | None:
+    return next(
+        (usage for usage in grant.usage_history if usage.period_id == period.terms.period_id), None
+    )
+
+
+def _quota(
+    period: Period, observation: Usage | None, now: datetime, retained: Usage | None
+) -> tuple[Freshness, int | None]:
     if (
-        observe is None
-        or observe.period_id != period.terms.period_id
-        or not period.start <= observe.observed_at <= now + FUTURE_SKEW
-        or observe.observed_at >= period.end
-        or type(observe.used) is not int
-        or not 0 <= observe.used <= MAX_BYTES
+        observation is None
+        or observation.period_id != period.terms.period_id
+        or not period.start <= observation.observed_at <= now + FUTURE_SKEW
+        or observation.observed_at >= period.end
+        or type(observation.used) is not int
+        or not 0 <= observation.used <= MAX_BYTES
     ):
         return Freshness.UNKNOWN, None
-    freshness = Freshness.STALE if now - observe.observed_at >= FRESHNESS else Freshness.FRESH
-    return freshness, max(0, period.terms.limit - observe.used)
+    if retained is not None and (
+        observation.observed_at < retained.observed_at
+        or observation.used < retained.used
+        or (observation.observed_at == retained.observed_at and observation.used != retained.used)
+    ):
+        return Freshness.UNKNOWN, None
+    freshness = Freshness.STALE if now - observation.observed_at >= FRESHNESS else Freshness.FRESH
+    return freshness, max(0, period.terms.limit - observation.used)
+
+
+def record_usage(grant: Grant, now: datetime, usage: Usage) -> Grant:
+    """Retain the latest usable fixture observation of the current period."""
+    if grant.revoked:
+        return grant
+    _, period = _term(grant, now)
+    if period is None:
+        return grant
+    retained = _retained_usage(grant, period)
+    freshness, _ = _quota(period, usage, now, retained)
+    if freshness is Freshness.UNKNOWN or usage == retained:
+        return grant
+    other_periods = tuple(
+        previous for previous in grant.usage_history if previous.period_id != usage.period_id
+    )
+    return replace(grant, usage_history=(*other_periods, usage))
 
 
 def check(
@@ -181,8 +213,13 @@ def check(
     underlying, period = _term(grant, now)
     if period is None:
         return Decision(underlying, State.SUSPENDED if grant.held else underlying, None)
-    freshness, remaining = _quota(period, usage, now)
-    if period.terms.limit == 0 or remaining == 0:
+    retained = _retained_usage(grant, period)
+    freshness, remaining = _quota(period, usage, now, retained)
+    if (
+        period.terms.limit == 0
+        or remaining == 0
+        or (retained is not None and retained.used >= period.terms.limit)
+    ):
         underlying = State.EXHAUSTED
     state = State.SUSPENDED if grant.held else underlying
     if devices is None:
