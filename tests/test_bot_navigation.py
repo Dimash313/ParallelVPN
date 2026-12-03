@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from itertools import count
+from typing import cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -15,7 +16,7 @@ from parallel_bot import delivery
 from parallel_bot.copy import COPY
 from parallel_bot.delivery import SendRejected, SendResolution
 from parallel_bot.fixtures import FixtureSource, Quote, QuoteSource, QuoteUnavailable, Selection
-from parallel_bot.navigation import BotNavigation
+from parallel_bot.navigation import DEFAULT_MAX_SESSIONS, BotNavigation
 from parallel_bot.onboarding import (
     ChannelOnboarding,
     Membership,
@@ -117,6 +118,7 @@ class Harness:
         membership: MembershipSource | None = None,
         timeout: float = 2.0,
         transport_timeout: float = delivery.DEFAULT_TRANSPORT_TIMEOUT,
+        max_sessions: int = DEFAULT_MAX_SESSIONS,
     ) -> None:
         self.transport = FakeTransport()
         self.bot = Mock(spec=Bot, id=500)
@@ -132,6 +134,7 @@ class Harness:
                     read_timeout=timeout,
                     reconcile_send=self.transport.reconcile_send,
                     transport_timeout=transport_timeout,
+                    max_sessions=max_sessions,
                 )
             )
         )
@@ -1009,5 +1012,237 @@ def test_departed_membership_read_is_cancelled_and_late_verification_is_ignored(
         assert len(h.transport.sends) == 1 and len(h.transport.edits) == 1
         await h.press("Вернуться к проверке подписки")
         assert "Главное меню" in h.text()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+@pytest.mark.parametrize(
+    "capacity",
+    [0, -1, True, 1.0, 1.5, "1", None, float("inf"), float("nan")],
+    ids=["zero", "negative", "bool", "whole-float", "fraction", "str", "none", "inf", "nan"],
+)
+def test_session_capacity_requires_a_positive_integer(capacity: object) -> None:
+    with pytest.raises(ValueError, match="Session capacity must be a positive integer"):
+        BotNavigation(FakeTransport(), max_sessions=cast(int, capacity))
+
+
+def test_invalid_updates_do_not_use_the_only_session_slot() -> None:
+    async def scenario() -> None:
+        h = Harness(max_sessions=1)
+        stranger = user(OWNER + 1)
+        group = Chat(id=-101, type="group")
+        for incoming in (
+            message(1, text="/start"),
+            message(1, from_user=user().model_copy(update={"is_bot": True}), text="/start"),
+            message(1, from_user=stranger, text="/start"),
+            message(1, chat_id=-1, from_user=user(-1), text="/start"),
+            message(1, from_user=user(), text="/start").model_copy(update={"chat": group}),
+        ):
+            await h.dispatcher.feed_update(h.bot, Update(update_id=next(h.ids), message=incoming))
+
+        frame = render(View(), "ru", channel_url="")
+        callback = CallbackQuery(
+            id="synthetic",
+            from_user=stranger,
+            chat_instance="demo",
+            data=next(iter(frame.choices)),
+            message=message(99, stranger.id, text=frame.text, reply_markup=frame.keyboard),
+        )
+        await h.feed(callback)
+        await h.feed(callback.model_copy(update={"from_user": user(OWNER + 2)}))
+        assert [answer.text for answer in h.transport.answers] == [COPY["ru"]["stale"]] * 2
+        assert not h.transport.sends and not h.transport.edits and not h.transport.lookups
+
+        await h.start()
+        assert [send.chat_id for send in h.transport.sends] == [OWNER]
+        assert COPY["ru"]["home"] in h.text()
+
+    asyncio.run(scenario())
+
+
+def test_full_capacity_keeps_confirmed_navigation_and_onboarding_admission() -> None:
+    async def scenario() -> None:
+        source = MutableMembership(Membership.MEMBER)
+        h = Harness(onboarding=ChannelOnboarding(enabled=True), membership=source, max_sessions=2)
+        await h.start_english()
+        await h.start(user(OWNER + 1, language="ar"))
+        assert COPY["ru"]["home"] in h.text(OWNER + 1)
+        owner_message = h.current().message_id
+        second_message = h.current(OWNER + 1).message_id
+        owner_help = h.tap("Help")
+        sends, edits = len(h.transport.sends), len(h.transport.edits)
+        answers = len(h.transport.answers)
+        source.state = Membership.NOT_MEMBER
+
+        for actor in (user(OWNER + 2), user(OWNER + 2), user(OWNER + 3)):
+            await h.start(actor)
+        assert len(h.transport.sends) == sends == 2 and len(h.transport.edits) == edits
+        assert set(h.transport.messages) == {OWNER, OWNER + 1}
+        assert len(h.transport.answers) == answers and not h.transport.lookups
+        assert source.reads == [OWNER, OWNER + 1]
+
+        await h.feed(owner_help.model_copy(update={"from_user": user(OWNER + 2)}))
+        assert h.transport.answers[-1].text == COPY["ru"]["stale"]
+        assert len(h.transport.edits) == edits
+        await h.feed(owner_help)
+        assert COPY["en"]["help_text"] in h.text()
+        await h.feed(owner_help)
+        assert h.transport.answers[-1].text == COPY["en"]["stale"]
+        await h.start(user(language="ru"))
+        await h.start(user(OWNER + 1, language="en"))
+        assert COPY["en"]["home"] in h.text() and h.current().message_id == owner_message
+        assert COPY["ru"]["home"] in h.text(OWNER + 1)
+        assert h.current(OWNER + 1).message_id == second_message
+        assert len(h.transport.sends) == 2 and source.reads == [OWNER, OWNER + 1]
+
+    asyncio.run(scenario())
+
+
+def test_concurrent_starts_reserve_the_last_slot_before_transport_confirmation() -> None:
+    async def scenario() -> None:
+        h = Harness(max_sessions=2)
+        await h.start()
+        winner = user(OWNER + 1)
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        async def pause(request: SendMessage) -> None:
+            if request.chat_id == winner.id:
+                entered.set()
+                await release.wait()
+
+        h.transport.before_send = pause
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(h.start(winner))
+            await entered.wait()
+            try:
+                duplicate = tasks.create_task(h.start(winner))
+                await asyncio.gather(h.start(user(OWNER + 2)), h.start(user(OWNER + 3)))
+                assert not duplicate.done()
+                assert [send.chat_id for send in h.transport.sends] == [OWNER, winner.id]
+                assert set(h.transport.messages) == {OWNER}
+                assert not h.transport.edits and not h.transport.lookups
+            finally:
+                release.set()
+
+        assert set(h.transport.messages) == {OWNER, winner.id}
+        assert [send.chat_id for send in h.transport.sends] == [OWNER, winner.id]
+        assert [(edit.chat_id, edit.message_id) for edit in h.transport.edits] == [
+            (winner.id, h.current(winner.id).message_id)
+        ]
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+@pytest.mark.parametrize("path", ["initial", "replacement"])
+def test_full_capacity_preserves_unconfirmed_send_for_explicit_recovery(path: str) -> None:
+    async def lose_response(request: SendMessage) -> None:
+        raise TelegramNetworkError(request, "synthetic response lost after applying send")
+
+    async def scenario() -> None:
+        h = Harness(max_sessions=1)
+        if path == "initial":
+            h.transport.after_send = lose_response
+            await h.start()
+            unconfirmed = h.tap("Мой профиль")
+        else:
+            await h.start()
+            h.transport.deleted.add(h.current().message_id)
+            h.transport.after_send = lose_response
+            await h.press("Моя подписка")
+            unconfirmed = h.tap("Настроить подписку")
+        pending = h.transport.sends[-1]
+        sent_count, edit_count = len(h.transport.sends), len(h.transport.edits)
+        applied = h.current()
+
+        await h.start(user(OWNER + 1))
+        await h.feed(unconfirmed)
+        assert h.transport.answers[-1].text == COPY["ru"]["stale"]
+        assert not h.transport.lookups
+        await h.start()
+        assert h.transport.lookups == [pending] and h.transport.lookups[0] is pending
+        assert len(h.transport.sends) == sent_count and len(h.transport.edits) == edit_count
+
+        h.transport.send_resolutions[id(pending)] = applied
+        await h.start()
+        assert len(h.transport.lookups) == 2 and h.transport.lookups[-1] is pending
+        assert h.transport.edits[-1].message_id == applied.message_id
+        assert h.current().message_id == applied.message_id and COPY["ru"]["home"] in h.text()
+        await h.feed(unconfirmed)
+        assert h.transport.answers[-1].text == COPY["ru"]["stale"]
+        await h.press("Помощь")
+        assert COPY["ru"]["help_text"] in h.text() and len(h.transport.sends) == sent_count
+
+    asyncio.run(scenario())
+
+
+def test_full_capacity_does_not_bypass_an_admitted_chats_cooldown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 0
+    monkeypatch.setattr(delivery, "monotonic_ns", lambda: now)
+
+    async def limit(request: EditMessageText) -> None:
+        raise TelegramRetryAfter(request, "synthetic rate limit", retry_after=3)
+
+    async def scenario() -> None:
+        nonlocal now
+        h = Harness(max_sessions=1)
+        await h.start()
+        original = h.current().message_id
+        action = h.tap("Мой профиль")
+        h.transport.before_edit = limit
+        await h.feed(action)
+        h.transport.before_edit = None
+
+        now = 2_999_999_999
+        await h.start(user(OWNER + 1))
+        await h.start()
+        await h.feed(action)
+        assert len(h.transport.sends) == len(h.transport.edits) == 1
+        assert COPY["ru"]["home"] in h.text() and not h.transport.lookups
+
+        now = 3_000_000_000
+        await h.start(user(OWNER + 1))
+        await h.feed(action)
+        assert COPY["ru"]["profile_text"] in h.text() and h.current().message_id == original
+        assert len(h.transport.sends) == 1 and len(h.transport.edits) == 2
+        assert not h.transport.lookups
+
+    asyncio.run(scenario())
+
+
+def test_full_capacity_keeps_pending_quote_read_and_frame() -> None:
+    async def scenario() -> None:
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        class DelayedQuote:
+            async def read_quote(self, selection: Selection, /) -> Quote:
+                entered.set()
+                await release.wait()
+                return Quote(selection, price="synthetic quote")
+
+        h = Harness(DelayedQuote(), max_sessions=1)
+        await h.start_english()
+        await h.terms()
+        await h.press("90 days")
+        async with asyncio.TaskGroup() as tasks:
+            press = tasks.create_task(h.press("3"))
+            await entered.wait()
+            try:
+                loading = h.current()
+                edits = len(h.transport.edits)
+                assert "Loading the quote" in h.text()
+                await asyncio.gather(h.start(user(OWNER + 1)), h.start(user(OWNER + 2)))
+                assert not press.done() and h.current() is loading
+                assert len(h.transport.sends) == 1 and len(h.transport.edits) == edits
+                assert not h.transport.lookups
+            finally:
+                release.set()
+
+        assert "synthetic quote" in h.text() and "Devices: 3" in h.text()
+        assert h.current().message_id == loading.message_id
+        assert len(h.transport.edits) == edits + 1
 
     asyncio.run(asyncio.wait_for(scenario(), timeout=2))

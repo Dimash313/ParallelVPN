@@ -39,6 +39,27 @@ after `make bootstrap`.
 uv run --no-sync pytest tests/test_bot.py tests/test_bot_delivery.py tests/test_bot_navigation.py
 ```
 
+## Offline session capacity
+
+`BotNavigation(..., max_sessions=1024)` accepts a positive integer limit per
+harness instance on one event loop. Only a valid private-chat `/start` can
+reserve a slot. The check and insertion happen before the first await, so an
+in-flight first `/start` already occupies its slot and another `/start` for
+the same chat reuses it.
+
+At capacity, `/start` from a new chat returns without a send, edit,
+reconciliation lookup or fixture read. Unknown or foreign callbacks retain
+their stale acknowledgement behavior and never allocate a session. Existing
+sessions keep their confirmed keyboard, saved language, onboarding admission,
+pending reads and delivery state, including uncertain attempts and cooldowns.
+Existing users can navigate and explicitly recover delivery at capacity.
+
+Slots are retained for the lifetime of the harness, including when initial
+delivery is unconfirmed. This bounds the session count. Per-chat queue and
+task bounds, durable session state, and cross-process reconciliation remain
+open under BOT2-03.
+[Assignment](https://github.com/Dimash313/ParallelVPN/issues/92)
+
 ## Official-channel onboarding fixture
 
 The requirement is disabled by default. An offline harness enables it by
@@ -68,8 +89,7 @@ values must match the current selection and fit in 80 printable characters
 each. Empty values use `None`.
 
 BOT2-02 is addressed for local fixture reads. BOT2-01 is covered by the
-offline delivery scenarios below. BOT2-03 remains open for session lifecycle
-and durable, cross-process state. Live membership and the official channel
+offline delivery scenarios below. Live membership and the official channel
 configuration require separate approval and checks.
 [Offline audit](https://github.com/Dimash313/ParallelVPN/issues/40#issuecomment-7336500880)
 
