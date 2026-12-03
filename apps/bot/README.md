@@ -84,7 +84,7 @@ Telegram behavior.
 
 Each `BotNavigation` instance has independent positive integer limits of
 32 pending callback acknowledgements (`max_ack_tasks`) and 16 pending
-quote, membership, subscription, registered-device and payment-history reads combined
+quote, membership, subscription, registered-device, payment-history and trial-status reads combined
 (`max_read_tasks`). A task occupies
 its slot until it finishes, including when it ignores a cancellation request
 after a timeout, caller cancellation or screen change. Late task errors are
@@ -122,6 +122,26 @@ message. Configure and Back remain available throughout. The screen displays
 synthetic data and confers no access or entitlement. Live Telegram client
 rendering remains future acceptance work.
 [Assignment](https://github.com/Dimash313/ParallelVPN/issues/107)
+
+## Synthetic trial status
+
+**My subscription → Trial subscription** displays a read-only status in RU,
+EN or AR. Inject `BotNavigation(..., trial_source=...)` to supply a frozen
+`TrialSnapshot` for the owned synthetic chat. The default status is unknown.
+Unknown and pending results carry no verification time. An eligible or
+ineligible result requires a UTC verification time at or before the fixture's
+UTC snapshot time and less than five minutes old at that snapshot. This
+window validates synthetic evidence relative to the snapshot.
+
+Subscription absence and successful sign-in leave the trial status unknown
+unless the trial source supplies a valid result. An eligible result that
+conflicts with the displayed known subscription fails closed. All eligibility
+labels are synthetic, and the screen offers only Back and, after a read
+failure, Retry. Real trial decisions, terms and activation remain separate.
+
+Trial status uses the existing handler and read limits, confirmed loading
+frame, deadline and cancellation guards. Back returns to the subscription
+screen. [Assignment](https://github.com/Dimash313/ParallelVPN/issues/125)
 
 ## Synthetic registered devices
 
