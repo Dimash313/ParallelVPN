@@ -25,6 +25,7 @@ from parallel_bot.onboarding import (
     MembershipFixtures,
     MembershipSource,
 )
+from parallel_bot.payment_history import PaymentHistory, PaymentHistorySource, valid_payment_history
 from parallel_bot.registered_devices import DeviceSnapshot, DeviceSource, valid_devices
 from parallel_bot.screens import Frame, Screen, View, render
 from parallel_bot.subscription import SubscriptionSnapshot, SubscriptionSource, valid_subscription
@@ -35,7 +36,7 @@ DEFAULT_MAX_READ_TASKS = 16
 DEFAULT_MAX_HANDLERS = 64
 DEFAULT_MAX_HANDLERS_PER_SESSION = 4
 
-type FixtureResult = Quote | Membership | SubscriptionSnapshot | DeviceSnapshot
+type FixtureResult = Quote | Membership | SubscriptionSnapshot | DeviceSnapshot | PaymentHistory
 
 
 class NavigationTransport(MessageTransport, Protocol):
@@ -100,6 +101,7 @@ class BotNavigation:
         membership_source: MembershipSource | None = None,
         subscription_source: SubscriptionSource | None = None,
         device_source: DeviceSource | None = None,
+        payment_history_source: PaymentHistorySource | None = None,
         read_timeout: float = 2.0,
         reconcile_send: SendReconciler | None = None,
         transport_timeout: float = DEFAULT_TRANSPORT_TIMEOUT,
@@ -127,6 +129,7 @@ class BotNavigation:
         )
         self._subscriptions = subscription_source
         self._devices = device_source
+        self._payments = payment_history_source
         self._read_timeout = read_timeout
         self._reconcile_send = reconcile_send
         self._transport_timeout = transport_timeout
@@ -230,8 +233,10 @@ class BotNavigation:
                 return
             await self._answer(query)
             language = view.language_override or session.language
-            if (view.screen == Screen.SUBSCRIPTION and self._subscriptions is not None) or (
-                view.screen == Screen.REGISTERED_DEVICES and self._devices is not None
+            if (
+                (view.screen == Screen.SUBSCRIPTION and self._subscriptions is not None)
+                or (view.screen == Screen.REGISTERED_DEVICES and self._devices is not None)
+                or (view.screen == Screen.PAYMENT_HISTORY and self._payments is not None)
             ):
                 view = replace(view, loading=True)
             next_frame = self._render(view, language)
@@ -290,6 +295,9 @@ class BotNavigation:
         if view.screen == Screen.REGISTERED_DEVICES:
             assert self._devices is not None
             return await self._devices.read_devices(user_id)
+        if view.screen == Screen.PAYMENT_HISTORY:
+            assert self._payments is not None
+            return await self._payments.read_payment_history(user_id)
         return await self._source.read_quote(view.selection)
 
     async def _bounded_result(self, task: Task[FixtureResult]) -> FixtureResult | None:
@@ -332,6 +340,15 @@ class BotNavigation:
                     else None
                 )
                 final = replace(view, devices=devices, loading=False, failed=devices is None)
+            elif view.screen == Screen.PAYMENT_HISTORY:
+                history = (
+                    result
+                    if isinstance(result, PaymentHistory) and valid_payment_history(result, user_id)
+                    else None
+                )
+                final = replace(
+                    view, payment_history=history, loading=False, failed=history is None
+                )
             else:
                 final = (
                     replace(view, quote=result)

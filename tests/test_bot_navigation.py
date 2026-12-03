@@ -31,6 +31,17 @@ from parallel_bot.onboarding import (
     MembershipFixtures,
     MembershipSource,
 )
+from parallel_bot.payment_history import (
+    MAX_MINOR_UNITS,
+    MAX_PAYMENT_RECORDS,
+    PaymentHistory,
+    PaymentHistorySource,
+    PaymentRecord,
+    PaymentStatus,
+    SampleAmount,
+    SampleCurrency,
+    valid_payment_history,
+)
 from parallel_bot.registered_devices import (
     DeviceInventory,
     DevicePlatform,
@@ -141,6 +152,7 @@ class Harness:
         membership: MembershipSource | None = None,
         subscription: SubscriptionSource | None = None,
         devices: DeviceSource | None = None,
+        payments: PaymentHistorySource | None = None,
         timeout: float = 2.0,
         transport_timeout: float = delivery.DEFAULT_TRANSPORT_TIMEOUT,
         max_sessions: int = DEFAULT_MAX_SESSIONS,
@@ -160,6 +172,7 @@ class Harness:
             membership_source=membership,
             subscription_source=subscription,
             device_source=devices,
+            payment_history_source=payments,
             read_timeout=timeout,
             reconcile_send=self.transport.reconcile_send,
             transport_timeout=transport_timeout,
@@ -259,7 +272,7 @@ def test_language_selection_back_and_session_ownership() -> None:
         stale_choice = h.tap("English")
         await h.press("Назад")
         assert "Язык: русский" in h.text()
-        assert h.labels() == [["Язык интерфейса"], ["Назад"]]
+        assert h.labels() == [["Язык интерфейса"], ["История платежей"], ["Назад"]]
         await h.feed(stale_choice)
         assert h.transport.answers[-1].text == COPY["ru"]["stale"]
         await h.press("Язык интерфейса")
@@ -2749,5 +2762,410 @@ def test_late_registered_devices_cannot_replace_newer_frame(
         assert all("Android" not in (edit.text or "") for edit in h.transport.edits)
         await h.press(copy["devices_retry"])
         assert copy["devices_empty"] in h.text() and source.reads == [OWNER, OWNER]
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+PAYMENT_DATE = SNAPSHOT_AT - timedelta(days=1)
+SAMPLE_PAYMENT = PaymentRecord(
+    "fixture-private-payment",
+    PAYMENT_DATE,
+    PaymentStatus.PAID,
+    SampleAmount(1234, SampleCurrency.USD, 2),
+)
+PAYMENT_HISTORY = PaymentHistory(
+    OWNER,
+    SNAPSHOT_AT,
+    (
+        PaymentRecord(
+            "fixture-private-older", PAYMENT_DATE - timedelta(days=1), PaymentStatus.FAILED
+        ),
+        SAMPLE_PAYMENT,
+    ),
+)
+
+
+class PaymentFixture:
+    def __init__(self, history: PaymentHistory = PAYMENT_HISTORY) -> None:
+        self.history = history
+        self.reads: list[int] = []
+
+    async def read_payment_history(self, chat_id: int, /) -> PaymentHistory:
+        self.reads.append(chat_id)
+        return self.history
+
+
+@pytest.mark.parametrize(
+    ("language", "date", "amount", "paid"),
+    [
+        ("ru", "17.02.2032 12:45 UTC", "12,34 USD", "Оплачен"),
+        ("en", "02/17/2032 12:45 UTC", "12.34 USD", "Paid"),
+        ("ar", "\u2066١٧/٠٢/٢٠٣٢ ١٢:٤٥ UTC\u2069", "\u2066١٢٫٣٤ USD\u2069", "مدفوع"),
+    ],
+)
+def test_payment_history_localizes_records_and_returns_to_profile(
+    language: str,
+    date: str,
+    amount: str,
+    paid: str,
+) -> None:
+    async def scenario() -> None:
+        source = PaymentFixture()
+        h = Harness(payments=source)
+        await subscription_menu(h, language)
+        copy = COPY[language]
+        message_id = h.current().message_id
+        await h.press(copy["profile"])
+        action = h.tap(copy["payment_history"])
+        await h.feed(action)
+        blocks = h.text().split("\n\n")
+        assert blocks[:2] == [copy["demo"], copy["payment_history"]]
+        assert (
+            blocks[2] == f"{date} · {paid}\n{copy['payment_sample_amount'].format(amount=amount)}"
+        )
+        assert blocks[3].endswith(f"{copy['payment_failed']}\n{copy['payment_amount_unknown']}")
+        assert "fixture-private" not in h.text() and "https://" not in h.text()
+        assert h.labels() == [[copy["back"]]] and source.reads == [OWNER]
+        await h.feed(action)
+        assert h.transport.answers[-1].text == copy["stale"] and source.reads == [OWNER]
+        await h.press(copy["back"])
+        assert copy["profile_text"] in h.text()
+        assert h.labels() == [
+            [copy["interface_language"]],
+            [copy["payment_history"]],
+            [copy["back"]],
+        ]
+        assert h.current().message_id == message_id and len(h.transport.sends) == 1
+        assert all(
+            edit.message_id == message_id and edit.parse_mode is None for edit in h.transport.edits
+        )
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("history", "state"),
+    [
+        pytest.param(None, "payments_unknown", id="unconfigured"),
+        pytest.param(PaymentHistory(OWNER, SNAPSHOT_AT), "payments_unknown", id="unknown"),
+        pytest.param(
+            PaymentHistory(OWNER, SNAPSHOT_AT, ()), "payments_empty", id="confirmed-empty"
+        ),
+    ],
+)
+def test_payment_history_distinguishes_empty_and_unknown(
+    history: PaymentHistory | None, state: str
+) -> None:
+    async def scenario() -> None:
+        h = Harness(payments=PaymentFixture(history) if history is not None else None)
+        await h.start(user(language="en"))
+        await h.press("Мой профиль")
+        await h.press("История платежей")
+        copy = COPY["ru"]
+        assert h.text().split("\n\n") == [copy["demo"], copy["payment_history"], copy[state]]
+        assert h.labels() == [[copy["back"]]]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("language", ["ru", "en", "ar"])
+def test_payment_history_renders_all_statuses_and_bounds_full_message(language: str) -> None:
+    amounts = (
+        SampleAmount(MAX_MINOR_UNITS, SampleCurrency.RUB, 2),
+        SampleAmount(0, SampleCurrency.JPY, 0),
+        SampleAmount(0, SampleCurrency.EUR, 2),
+    )
+
+    async def scenario() -> None:
+        statuses = tuple(PaymentStatus)
+        records = tuple(
+            PaymentRecord(
+                f"fixture-{index}",
+                PAYMENT_DATE,
+                statuses[index % len(statuses)],
+                amounts[index % len(amounts)],
+            )
+            for index in range(MAX_PAYMENT_RECORDS)
+        )
+        h = Harness(payments=PaymentFixture(PaymentHistory(OWNER, SNAPSHOT_AT, records)))
+        await subscription_menu(h, language)
+        copy = COPY[language]
+        await h.press(copy["profile"])
+        await h.press(copy["payment_history"])
+        text = h.text()
+        assert len(text.encode("utf-16-le")) // 2 <= 4096
+        assert len(text.split("\n\n")) == MAX_PAYMENT_RECORDS + 2
+        for status in statuses:
+            assert f" · {copy[f'payment_{status}']}\n" in text
+        for amount in {
+            "ru": ("92233720368547758,07 RUB", "0 JPY", "0,00 EUR"),
+            "en": ("92233720368547758.07 RUB", "0 JPY", "0.00 EUR"),
+            "ar": (
+                "\u2066٩٢٢٣٣٧٢٠٣٦٨٥٤٧٧٥٨٫٠٧ RUB\u2069",
+                "\u2066٠ JPY\u2069",
+                "\u2066٠٫٠٠ EUR\u2069",
+            ),
+        }[language]:
+            assert copy["payment_sample_amount"].format(amount=amount) in text
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "records",
+    [
+        pytest.param((SAMPLE_PAYMENT, SAMPLE_PAYMENT), id="duplicate-id"),
+        pytest.param((SAMPLE_PAYMENT,) * (MAX_PAYMENT_RECORDS + 1), id="oversize"),
+        pytest.param([SAMPLE_PAYMENT], id="mutable-list"),
+        pytest.param((object(),), id="malformed-entry"),
+        pytest.param((replace(SAMPLE_PAYMENT, fixture_id="a" * 65),), id="oversize-id"),
+        pytest.param((replace(SAMPLE_PAYMENT, fixture_id="https://example.invalid"),), id="url-id"),
+        pytest.param((replace(SAMPLE_PAYMENT, fixture_id=""),), id="blank-id"),
+        pytest.param(
+            (replace(SAMPLE_PAYMENT, status=cast(PaymentStatus, "paid")),), id="raw-status"
+        ),
+        pytest.param(
+            (replace(SAMPLE_PAYMENT, recorded_at=PAYMENT_DATE.replace(tzinfo=None)),),
+            id="naive-date",
+        ),
+        pytest.param(
+            (replace(SAMPLE_PAYMENT, recorded_at=SNAPSHOT_AT + timedelta(microseconds=1)),),
+            id="future-date",
+        ),
+    ],
+)
+def test_payment_history_rejects_inconsistent_collections(records: object) -> None:
+    history = PaymentHistory(OWNER, SNAPSHOT_AT, cast(tuple[PaymentRecord, ...], records))
+    assert not valid_payment_history(history, OWNER)
+
+
+@pytest.mark.parametrize(
+    "amount",
+    [
+        pytest.param(SampleAmount(-1, SampleCurrency.USD, 2), id="negative"),
+        pytest.param(SampleAmount(MAX_MINOR_UNITS + 1, SampleCurrency.USD, 2), id="overflow"),
+        pytest.param(SampleAmount(True, SampleCurrency.USD, 2), id="bool-minor-units"),
+        pytest.param(SampleAmount(cast(int, 12.5), SampleCurrency.USD, 2), id="fractional"),
+        pytest.param(SampleAmount(1, SampleCurrency.JPY, 2), id="wrong-exponent"),
+        pytest.param(SampleAmount(1, SampleCurrency.JPY, False), id="bool-exponent"),
+        pytest.param(SampleAmount(1, cast(SampleCurrency, "GBP"), 2), id="unsupported-currency"),
+    ],
+)
+def test_payment_history_rejects_invalid_sample_amounts(amount: SampleAmount) -> None:
+    history = PaymentHistory(OWNER, SNAPSHOT_AT, (replace(SAMPLE_PAYMENT, sample_amount=amount),))
+    assert not valid_payment_history(history, OWNER)
+
+
+@pytest.mark.parametrize("failure", ["adapter", "wrong-type", "wrong-chat", "naive-snapshot"])
+def test_payment_history_has_localized_retry_without_leaking_invalid_records(failure: str) -> None:
+    class Unreliable(PaymentFixture):
+        async def read_payment_history(self, chat_id: int, /) -> PaymentHistory:
+            history = await super().read_payment_history(chat_id)
+            if len(self.reads) > 1:
+                return history
+            if failure == "adapter":
+                raise RuntimeError("synthetic source details")
+            if failure == "wrong-type":
+                return cast(PaymentHistory, object())
+            if failure == "wrong-chat":
+                return replace(history, chat_id=OWNER + 1)
+            return replace(history, as_of=SNAPSHOT_AT.replace(tzinfo=None))
+
+    async def scenario() -> None:
+        source = Unreliable()
+        h = Harness(payments=source, max_read_tasks=1)
+        await subscription_menu(h, "ar")
+        copy = COPY["ar"]
+        await h.press(copy["profile"])
+        await h.press(copy["payment_history"])
+        assert h.text().endswith(copy["payments_unavailable"])
+        assert h.labels() == [[copy["payments_retry"]], [copy["back"]]]
+        assert "synthetic source details" not in h.text() and "USD" not in h.text()
+        await h.press(copy["payments_retry"])
+        assert copy["payment_paid"] in h.text() and source.reads == [OWNER, OWNER]
+        assert len(h.transport.sends) == 1
+
+    asyncio.run(scenario())
+
+
+def test_payment_history_requires_membership_current_owner_and_confirmed_loading() -> None:
+    async def deny_edit(request: EditMessageText) -> None:
+        raise TelegramNetworkError(request, "synthetic unconfirmed edit")
+
+    async def scenario() -> None:
+        source = PaymentFixture()
+        membership = MutableMembership(Membership.NOT_MEMBER)
+        h = Harness(
+            onboarding=ChannelOnboarding(enabled=True), membership=membership, payments=source
+        )
+        copy = COPY["ru"]
+        await h.start()
+        assert copy["membership_not_member"] in h.text() and not source.reads
+        assert copy["profile"] not in {button for row in h.labels() for button in row}
+        membership.state = Membership.MEMBER
+        await h.press(copy["membership_check"])
+        await h.press(copy["profile"])
+        action = h.tap(copy["payment_history"])
+        original = h.current().message_id
+        edits = len(h.transport.edits)
+        await h.feed(action.model_copy(update={"from_user": user(OWNER + 1)}))
+        await h.feed(action.model_copy(update={"message": message(99)}))
+        assert not source.reads and len(h.transport.edits) == edits
+        assert [answer.text for answer in h.transport.answers[-2:]] == [copy["stale"]] * 2
+
+        h.transport.before_edit = deny_edit
+        await h.feed(action)
+        await h.feed(action)
+        assert not source.reads and len(h.transport.edits) == edits + 1
+        assert h.transport.answers[-1].text == copy["stale"]
+        h.transport.before_edit = None
+        membership.state = Membership.NOT_MEMBER
+        await h.start()
+        await h.press(copy["profile"])
+        await h.press(copy["payment_history"])
+        assert copy["payment_paid"] in h.text() and source.reads == [OWNER]
+        assert membership.reads == [OWNER, OWNER]
+        assert h.current().message_id == original and len(h.transport.sends) == 1
+
+    asyncio.run(scenario())
+
+
+def test_payment_history_shares_read_capacity_with_devices() -> None:
+    async def scenario() -> None:
+        paused = PausedAttempt()
+        other = user(OWNER + 1)
+
+        class PendingDevices(DeviceFixture):
+            async def read_devices(self, chat_id: int, /) -> DeviceSnapshot:
+                snapshot = await super().read_devices(chat_id)
+                if len(self.reads) == 1:
+                    await paused(snapshot)
+                return replace(snapshot, chat_id=chat_id)
+
+        source = PaymentFixture(replace(PAYMENT_HISTORY, chat_id=other.id))
+        h = Harness(devices=PendingDevices(), payments=source, max_read_tasks=1, max_handlers=2)
+        copy = COPY["ru"]
+        await h.start()
+        await h.start(other)
+        await h.press(copy["subscription"])
+        await h.feed(h.tap(copy["profile"], actor=other))
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(h.press(copy["registered_devices"]))
+            await paused.entered.wait()
+            try:
+                await h.feed(h.tap(copy["payment_history"], actor=other))
+                assert h.text(other.id).endswith(copy["payments_unavailable"]) and not source.reads
+                await h.feed(h.tap(copy["payments_retry"], actor=other))
+                assert h.text(other.id).endswith(copy["payments_unavailable"]) and not source.reads
+                assert h.text().endswith(copy["devices_loading"])
+            finally:
+                paused.release.set()
+        await h.feed(h.tap(copy["payments_retry"], actor=other))
+        assert copy["payment_paid"] in h.text(other.id) and source.reads == [other.id]
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+def test_payment_history_holds_handler_slot_through_read() -> None:
+    async def scenario() -> None:
+        paused = PausedAttempt()
+
+        class PendingHistory(PaymentFixture):
+            async def read_payment_history(self, chat_id: int, /) -> PaymentHistory:
+                history = await super().read_payment_history(chat_id)
+                await paused(history)
+                return history
+
+        source = PendingHistory()
+        h = Harness(payments=source, max_handlers=1, max_sessions=2)
+        copy = COPY["ru"]
+        await h.start()
+        await h.press(copy["profile"])
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(h.press(copy["payment_history"]))
+            await paused.entered.wait()
+            try:
+                loading = h.current()
+                answers, edits = len(h.transport.answers), len(h.transport.edits)
+                await asyncio.gather(h.start(user(OWNER + 1)), h.press(copy["back"]))
+                assert h.current() is loading and source.reads == [OWNER]
+                assert len(h.transport.answers) == answers and len(h.transport.edits) == edits
+                assert len(h.transport.sends) == 1
+            finally:
+                paused.release.set()
+        assert copy["payment_paid"] in h.text()
+        await h.start(user(OWNER + 2))
+        assert set(h.transport.messages) == {OWNER, OWNER + 2}
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+@pytest.mark.parametrize("interruption", ["back", "cancel", "timeout"])
+def test_late_payment_history_is_discarded_and_shared_slot_recovers(
+    interruption: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scenario() -> None:
+        paused = PausedAttempt()
+        expire = asyncio.Event()
+
+        class PendingHistory(PaymentFixture):
+            async def read_payment_history(self, chat_id: int, /) -> PaymentHistory:
+                history = await super().read_payment_history(chat_id)
+                if len(self.reads) == 1:
+                    await paused(history)
+                    return history
+                return replace(history, records=())
+
+        async def controlled_wait(
+            tasks: tuple[asyncio.Task[navigation.FixtureResult], ...],
+            *,
+            timeout: float,
+        ) -> tuple[
+            set[asyncio.Task[navigation.FixtureResult]], set[asyncio.Task[navigation.FixtureResult]]
+        ]:
+            if not paused.entered.is_set():
+                await paused.entered.wait()
+                await expire.wait()
+                timeout = 0
+            return await asyncio.wait(tasks, timeout=timeout)
+
+        if interruption == "timeout":
+            monkeypatch.setattr(navigation, "wait", controlled_wait)
+
+        source = PendingHistory()
+        h = Harness(payments=source, max_read_tasks=1, max_handlers=2, max_handlers_per_session=2)
+        copy = COPY["ru"]
+        await h.start()
+        await h.press(copy["profile"])
+        async with asyncio.TaskGroup() as tasks:
+            read = tasks.create_task(h.press(copy["payment_history"]))
+            await paused.entered.wait()
+            try:
+                assert h.text().endswith(copy["payments_loading"])
+                if interruption == "timeout":
+                    expire.set()
+                    await read
+                    retry = copy["payments_retry"]
+                else:
+                    if interruption == "cancel":
+                        read.cancel()
+                        with pytest.raises(asyncio.CancelledError):
+                            await read
+                    await h.press(copy["back"])
+                    assert copy["profile_text"] in h.text()
+                    retry = copy["payment_history"]
+                await paused.cancelled.wait()
+                await h.press(retry)
+                assert h.text().endswith(copy["payments_unavailable"]) and source.reads == [OWNER]
+                unavailable = h.current()
+            finally:
+                paused.release.set()
+        await paused.finished.wait()
+        await asyncio.sleep(0)  # Run the completed task's slot release callback.
+        assert h.current() is unavailable
+        assert all("USD" not in (edit.text or "") for edit in h.transport.edits)
+        await h.press(copy["payments_retry"])
+        assert h.text().endswith(copy["payments_empty"]) and source.reads == [OWNER, OWNER]
 
     asyncio.run(asyncio.wait_for(scenario(), timeout=2))
