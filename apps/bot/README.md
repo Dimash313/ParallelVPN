@@ -97,6 +97,31 @@ departed or timed-out reads leave the current screen and admission intact.
 
 [Assignment](https://github.com/Dimash313/ParallelVPN/issues/97)
 
+## Synthetic subscription status
+
+**My subscription** shows status, expiry, traffic allowance, used traffic
+and remaining traffic in Russian, English or Arabic. The default screen shows
+unknown status and dashes for missing facts. An injected
+`BotNavigation(..., subscription_source=...)` reads a `SubscriptionSnapshot`
+for the owned synthetic chat. The snapshot has an explicit display state and
+can include a period, UTC expiry, quota and period-bound usage measurement.
+The chat and period IDs are used for validation inside the fixture.
+
+The screen distinguishes confirmed absence of a subscription from unknown
+status and an unavailable read. It formats validated counters in IEC units
+and derives remaining bytes before rounding. A confirmed zero is shown as
+zero. Missing counters stay unknown. Measurement freshness is relative to
+the fixture snapshot time, with the observation time shown in UTC. A sample
+aged five minutes or more is labeled stale. Contradictory or misbound facts
+show the same localized retry screen as a failed or saturated read.
+
+The subscription, quote and membership sources share the same read capacity
+and deadlines. Results apply to the current frame after a confirmed loading
+message. Configure and Back remain available throughout. The screen displays
+synthetic data and confers no access or entitlement. Live Telegram client
+rendering remains future acceptance work.
+[Assignment](https://github.com/Dimash313/ParallelVPN/issues/107)
+
 ## Official-channel onboarding fixture
 
 The requirement is disabled by default. An offline harness enables it by

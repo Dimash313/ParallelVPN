@@ -2,7 +2,8 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from itertools import count
 from typing import cast
 from unittest.mock import AsyncMock, Mock
@@ -32,6 +33,13 @@ from parallel_bot.onboarding import (
 )
 from parallel_bot.router import create_router
 from parallel_bot.screens import Frame, Screen, View, render
+from parallel_bot.subscription import (
+    MAX_BYTES,
+    SubscriptionSnapshot,
+    SubscriptionSource,
+    SubscriptionStatus,
+    UsageMeasurement,
+)
 
 OWNER = 101
 DATE = datetime(2026, 1, 1, tzinfo=UTC)
@@ -123,6 +131,7 @@ class Harness:
         *,
         onboarding: ChannelOnboarding | None = None,
         membership: MembershipSource | None = None,
+        subscription: SubscriptionSource | None = None,
         timeout: float = 2.0,
         transport_timeout: float = delivery.DEFAULT_TRANSPORT_TIMEOUT,
         max_sessions: int = DEFAULT_MAX_SESSIONS,
@@ -140,6 +149,7 @@ class Harness:
             source,
             onboarding=onboarding,
             membership_source=membership,
+            subscription_source=subscription,
             read_timeout=timeout,
             reconcile_send=self.transport.reconcile_send,
             transport_timeout=transport_timeout,
@@ -1743,5 +1753,501 @@ def test_handler_slot_released_on_render_error(path: str, monkeypatch: pytest.Mo
         assert len(h.transport.edits) == 1 and len(h.transport.sends) == 1
         expected = "home" if path == "start" else "profile_text"
         assert COPY["ru"][expected] in h.text() and h.current().message_id == before.message_id
+
+    asyncio.run(scenario())
+
+
+SNAPSHOT_AT = datetime(2032, 2, 18, 12, 45, tzinfo=UTC)
+PERIOD = "fixture-period"
+GIB = 1024**3
+SUBSCRIPTION = SubscriptionSnapshot(
+    OWNER,
+    SNAPSHOT_AT,
+    status=SubscriptionStatus.ACTIVE,
+    period_id=PERIOD,
+    expires_at=datetime(2032, 3, 19, 16, 5, tzinfo=UTC),
+    quota_bytes=3 * GIB,
+    usage=UsageMeasurement(PERIOD, SNAPSHOT_AT - timedelta(minutes=1), 3 * GIB // 2),
+)
+
+
+class SubscriptionFixture:
+    def __init__(self, snapshot: SubscriptionSnapshot) -> None:
+        self.snapshot = snapshot
+        self.reads: list[int] = []
+
+    async def read_subscription(self, chat_id: int, /) -> SubscriptionSnapshot:
+        self.reads.append(chat_id)
+        return self.snapshot
+
+
+async def subscription_menu(h: Harness, language: str) -> None:
+    await h.start(user(language="ar"))
+    if language != "ru":
+        await h.open_languages()
+        await h.press({"en": "English", "ar": "العربية"}[language])
+        await h.press(COPY[language]["back"])
+
+
+@pytest.mark.parametrize("language", ["ru", "en", "ar"])
+def test_default_subscription_shows_unknown_without_claiming_usage(language: str) -> None:
+    async def scenario() -> None:
+        h = Harness()
+        await subscription_menu(h, language)
+        copy = COPY[language]
+        original = h.current().message_id
+        edits = len(h.transport.edits)
+        await h.press(copy["subscription"])
+        lines = h.text().splitlines()
+        assert lines[0] == copy["demo"]
+        assert f"{copy['status']}: {copy['subscription_unknown']}" in lines
+        assert all(
+            f"{copy[key]}: —" in lines
+            for key in ("expiry", "traffic", "used_traffic", "remaining_traffic")
+        )
+        assert not any(copy["measured_at"] in line for line in lines)
+        assert h.labels() == [[copy["configure"]], [copy["back"]]]
+        assert len(h.transport.edits) == edits + 1 and len(h.transport.sends) == 1
+        assert h.current().message_id == original
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("language", "expiry", "observed", "quota", "usage"),
+    [
+        ("ru", "19.03.2032 16:05 UTC", "18.02.2032 12:44 UTC", "3 GiB", "1,5 GiB"),
+        ("en", "03/19/2032 16:05 UTC", "02/18/2032 12:44 UTC", "3 GiB", "1.5 GiB"),
+        (
+            "ar",
+            "\u2066١٩/٠٣/٢٠٣٢ ١٦:٠٥ UTC\u2069",
+            "\u2066١٨/٠٢/٢٠٣٢ ١٢:٤٤ UTC\u2069",
+            "\u2066٣ GiB\u2069",
+            "\u2066١٫٥ GiB\u2069",
+        ),
+    ],
+)
+def test_subscription_snapshot_is_localized_and_keeps_configure_back(
+    language: str, expiry: str, observed: str, quota: str, usage: str
+) -> None:
+    async def scenario() -> None:
+        source = SubscriptionFixture(SUBSCRIPTION)
+        h = Harness(subscription=source)
+        await subscription_menu(h, language)
+        copy = COPY[language]
+        original = h.current().message_id
+        await h.press(copy["subscription"])
+        assert h.text().split("\n\n") == [
+            copy["demo"],
+            copy["subscription"],
+            "\n".join(
+                (
+                    f"{copy['status']}: {copy['subscription_active']}",
+                    f"{copy['expiry']}: {expiry}",
+                    f"{copy['traffic']}: {quota}",
+                    f"{copy['used_traffic']}: {usage}",
+                    f"{copy['remaining_traffic']}: {usage}",
+                    f"{copy['measured_at']}: {observed} · {copy['measurement_fresh']}",
+                )
+            ),
+        ]
+        assert PERIOD not in h.text() and "https://" not in h.text()
+        assert h.labels() == [[copy["configure"]], [copy["back"]]]
+        await h.press(copy["configure"])
+        assert copy["terms"] in h.text()
+        await h.press(copy["back"])
+        assert copy["subscription_active"] in h.text() and source.reads == [OWNER, OWNER]
+        await h.press(copy["back"])
+        assert h.text().endswith(copy["home"])
+        assert len(h.transport.sends) == 1 and h.current().message_id == original
+        assert all(edit.message_id == original for edit in h.transport.edits)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("status", "end", "quota_bytes", "used_bytes", "age_seconds", "values", "freshness"),
+    [
+        pytest.param(SubscriptionStatus.NONE, None, None, None, 0, None, None, id="none"),
+        pytest.param(
+            SubscriptionStatus.UNKNOWN, None, None, None, 0, ("—", "—", "—"), None, id="unknown"
+        ),
+        pytest.param(
+            SubscriptionStatus.DEGRADED,
+            None,
+            1024,
+            None,
+            0,
+            ("1 KiB", "—", "—"),
+            None,
+            id="known-quota-only",
+        ),
+        pytest.param(
+            SubscriptionStatus.ACTIVE,
+            None,
+            1024,
+            0,
+            -30,
+            ("1 KiB", "0 B", "1 KiB"),
+            "measurement_fresh",
+            id="verified-zero",
+        ),
+        pytest.param(
+            SubscriptionStatus.ACTIVE,
+            None,
+            None,
+            0,
+            299,
+            ("—", "0 B", "—"),
+            "measurement_fresh",
+            id="known-usage-only",
+        ),
+        pytest.param(
+            SubscriptionStatus.HELD,
+            None,
+            1024,
+            1023,
+            299,
+            ("1 KiB", "1023 B", "1 B"),
+            "measurement_fresh",
+            id="held",
+        ),
+        pytest.param(
+            SubscriptionStatus.EXHAUSTED,
+            None,
+            1024,
+            2048,
+            300,
+            ("1 KiB", "2 KiB", "0 B"),
+            "measurement_stale",
+            id="stale-over-limit",
+        ),
+        pytest.param(
+            SubscriptionStatus.EXHAUSTED,
+            None,
+            0,
+            None,
+            0,
+            ("0 B", "—", "—"),
+            None,
+            id="exhausted-missing-sample",
+        ),
+        pytest.param(
+            SubscriptionStatus.EXPIRED,
+            SNAPSHOT_AT,
+            MAX_BYTES,
+            MAX_BYTES - 1,
+            301,
+            ("8 EiB", "8 EiB", "1 B"),
+            "measurement_stale",
+            id="expired-exact-bytes",
+        ),
+    ],
+)
+def test_subscription_distinguishes_state_zero_and_missing_facts(
+    status: SubscriptionStatus,
+    end: datetime | None,
+    quota_bytes: int | None,
+    used_bytes: int | None,
+    age_seconds: int,
+    values: tuple[str, str, str] | None,
+    freshness: str | None,
+) -> None:
+    async def scenario() -> None:
+        usage = (
+            UsageMeasurement(PERIOD, SNAPSHOT_AT - timedelta(seconds=age_seconds), used_bytes)
+            if used_bytes is not None
+            else None
+        )
+        period = PERIOD if any(fact is not None for fact in (end, quota_bytes, usage)) else None
+        snapshot = SubscriptionSnapshot(OWNER, SNAPSHOT_AT, status, period, end, quota_bytes, usage)
+        h = Harness(subscription=SubscriptionFixture(snapshot))
+        await h.start()
+        await h.press("Моя подписка")
+        copy = COPY["ru"]
+        lines = h.text().splitlines()
+        assert f"{copy['status']}: {copy[f'subscription_{status}']}" in lines
+        if values is None:
+            assert not any(copy["expiry"] in line or copy["traffic"] in line for line in lines)
+        else:
+            for label, value in zip(
+                ("traffic", "used_traffic", "remaining_traffic"), values, strict=True
+            ):
+                assert f"{copy[label]}: {value}" in lines
+        observed = [line for line in lines if line.startswith(copy["measured_at"])]
+        if freshness is not None:
+            assert len(observed) == 1 and observed[0].endswith(copy[freshness])
+        else:
+            assert not observed
+        assert copy["subscription_retry"] not in {button for row in h.labels() for button in row}
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        pytest.param(object(), id="wrong-type"),
+        pytest.param(replace(SUBSCRIPTION, chat_id=OWNER + 1), id="wrong-chat"),
+        pytest.param(
+            replace(SUBSCRIPTION, status=cast(SubscriptionStatus, "active")), id="raw-state"
+        ),
+        pytest.param(replace(SUBSCRIPTION, status=SubscriptionStatus.NONE), id="none-with-period"),
+        pytest.param(replace(SUBSCRIPTION, period_id=None), id="missing-period"),
+        pytest.param(replace(SUBSCRIPTION, quota_bytes=True), id="bool-bytes"),
+        pytest.param(replace(SUBSCRIPTION, quota_bytes=MAX_BYTES + 1), id="overflow"),
+        pytest.param(
+            replace(SUBSCRIPTION, as_of=SNAPSHOT_AT.replace(tzinfo=None)), id="naive-clock"
+        ),
+        pytest.param(replace(SUBSCRIPTION, expires_at=SNAPSHOT_AT), id="active-at-expiry"),
+        pytest.param(replace(SUBSCRIPTION, status=SubscriptionStatus.EXPIRED), id="expires-later"),
+        pytest.param(
+            replace(SUBSCRIPTION, status=SubscriptionStatus.EXHAUSTED), id="exhausted-below-cap"
+        ),
+        pytest.param(replace(SUBSCRIPTION, quota_bytes=GIB), id="active-over-cap"),
+        pytest.param(
+            replace(SUBSCRIPTION, usage=UsageMeasurement("old-period", SNAPSHOT_AT, 0)),
+            id="wrong-period",
+        ),
+        pytest.param(
+            replace(SUBSCRIPTION, usage=UsageMeasurement(PERIOD, SNAPSHOT_AT, -1)),
+            id="negative-usage",
+        ),
+        pytest.param(
+            replace(
+                SUBSCRIPTION,
+                usage=UsageMeasurement(
+                    PERIOD, SNAPSHOT_AT + timedelta(seconds=30, microseconds=1), 0
+                ),
+            ),
+            id="future-skew",
+        ),
+        pytest.param(
+            replace(
+                SUBSCRIPTION,
+                expires_at=SNAPSHOT_AT + timedelta(seconds=1),
+                usage=UsageMeasurement(PERIOD, SNAPSHOT_AT + timedelta(seconds=1), 0),
+            ),
+            id="observation-at-expiry",
+        ),
+    ],
+)
+def test_invalid_subscription_fails_closed_and_allows_retry(invalid: object) -> None:
+    async def scenario() -> None:
+        source = SubscriptionFixture(cast(SubscriptionSnapshot, invalid))
+        h = Harness(subscription=source)
+        await h.start()
+        await h.press("Моя подписка")
+        copy = COPY["ru"]
+        assert h.text().endswith(copy["subscription_failure"])
+        assert copy["subscription_active"] not in h.text() and PERIOD not in h.text()
+        assert h.labels() == [[copy["subscription_retry"]], [copy["configure"]], [copy["back"]]]
+        source.snapshot = SUBSCRIPTION
+        await h.press(copy["subscription_retry"])
+        assert f"{copy['status']}: {copy['subscription_active']}" in h.text()
+        assert source.reads == [OWNER, OWNER] and len(h.transport.sends) == 1
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("error", [ValueError, asyncio.CancelledError])
+def test_subscription_source_failure_is_localized_and_releases_read_slot(
+    error: type[BaseException],
+) -> None:
+    class FailingSource(SubscriptionFixture):
+        async def read_subscription(self, chat_id: int, /) -> SubscriptionSnapshot:
+            if not self.reads:
+                self.reads.append(chat_id)
+                raise error("synthetic adapter details")
+            return await super().read_subscription(chat_id)
+
+    async def scenario() -> None:
+        source = FailingSource(SUBSCRIPTION)
+        h = Harness(subscription=source, max_read_tasks=1, max_handlers=1)
+        await subscription_menu(h, "ar")
+        copy = COPY["ar"]
+        await h.press(copy["subscription"])
+        assert h.text().endswith(copy["subscription_failure"])
+        assert all(
+            "synthetic adapter details" not in (edit.text or "") for edit in h.transport.edits
+        )
+        await h.press(copy["subscription_retry"])
+        assert f"{copy['status']}: {copy['subscription_active']}" in h.text()
+        assert source.reads == [OWNER, OWNER]
+
+    asyncio.run(scenario())
+
+
+def test_subscription_read_shares_quote_capacity() -> None:
+    async def scenario() -> None:
+        entered, release = asyncio.Event(), asyncio.Event()
+        other = user(OWNER + 1)
+
+        class PendingQuote:
+            async def read_quote(self, selection: Selection, /) -> Quote:
+                entered.set()
+                await release.wait()
+                return Quote(selection)
+
+        class ByChat(SubscriptionFixture):
+            async def read_subscription(self, chat_id: int, /) -> SubscriptionSnapshot:
+                return replace(await super().read_subscription(chat_id), chat_id=chat_id)
+
+        source = ByChat(SUBSCRIPTION)
+        h = Harness(PendingQuote(), subscription=source, max_read_tasks=1)
+        await h.start()
+        await h.start(other)
+        await h.press("Моя подписка")
+        await h.press("Настроить подписку")
+        await h.press("90 дней")
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(h.press("3"))
+            await entered.wait()
+            try:
+                await h.feed(h.tap("Моя подписка", actor=other))
+                assert h.text(other.id).endswith(COPY["ru"]["subscription_failure"])
+                assert COPY["ru"]["loading"] in h.text()
+                assert source.reads == [OWNER]
+            finally:
+                release.set()
+        await h.feed(h.tap(COPY["ru"]["subscription_retry"], actor=other))
+        assert COPY["ru"]["subscription_active"] in h.text(other.id)
+        assert source.reads == [OWNER, other.id]
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+def test_subscription_read_holds_navigation_handler_slot() -> None:
+    async def scenario() -> None:
+        paused = PausedAttempt()
+
+        class PendingSubscription(SubscriptionFixture):
+            async def read_subscription(self, chat_id: int, /) -> SubscriptionSnapshot:
+                snapshot = await super().read_subscription(chat_id)
+                await paused(snapshot)
+                return snapshot
+
+        source = PendingSubscription(SUBSCRIPTION)
+        h = Harness(subscription=source, max_handlers=1, max_sessions=2)
+        await h.start()
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(h.press("Моя подписка"))
+            await paused.entered.wait()
+            try:
+                loading = h.current()
+                answers, edits = len(h.transport.answers), len(h.transport.edits)
+                for _ in range(2):
+                    await asyncio.gather(h.start(user(OWNER + 1)), h.press("Назад"))
+                assert h.current() is loading and source.reads == [OWNER]
+                assert len(h.transport.answers) == answers and len(h.transport.edits) == edits
+                assert len(h.transport.sends) == 1
+            finally:
+                paused.release.set()
+        assert COPY["ru"]["subscription_active"] in h.text()
+        await h.start(user(OWNER + 2))
+        assert set(h.transport.messages) == {OWNER, OWNER + 2}
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+@pytest.mark.parametrize("interruption", ["navigate", "cancel", "timeout"])
+def test_late_subscription_cannot_replace_a_newer_frame(
+    interruption: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scenario() -> None:
+        paused = PausedAttempt()
+        expire = asyncio.Event()
+
+        class PendingSubscription(SubscriptionFixture):
+            async def read_subscription(self, chat_id: int, /) -> SubscriptionSnapshot:
+                first = not self.reads
+                snapshot = await super().read_subscription(chat_id)
+                if first:
+                    await paused(snapshot)
+                    return snapshot
+                return SubscriptionSnapshot(chat_id, SNAPSHOT_AT, SubscriptionStatus.NONE)
+
+        async def controlled_wait(
+            tasks: tuple[asyncio.Task[navigation.FixtureResult], ...],
+            *,
+            timeout: float,
+        ) -> tuple[
+            set[asyncio.Task[navigation.FixtureResult]], set[asyncio.Task[navigation.FixtureResult]]
+        ]:
+            if not paused.entered.is_set():
+                await paused.entered.wait()
+                await expire.wait()
+                timeout = 0
+            return await asyncio.wait(tasks, timeout=timeout)
+
+        if interruption == "timeout":
+            monkeypatch.setattr(navigation, "wait", controlled_wait)
+
+        source = PendingSubscription(SUBSCRIPTION)
+        h = Harness(subscription=source, max_read_tasks=2)
+        await h.start()
+        copy = COPY["ru"]
+        async with asyncio.TaskGroup() as tasks:
+            first = tasks.create_task(h.press(copy["subscription"]))
+            await paused.entered.wait()
+            try:
+                assert h.text().endswith(copy["subscription_loading"])
+                if interruption == "timeout":
+                    expire.set()
+                    await first
+                    assert h.text().endswith(copy["subscription_failure"])
+                    reopen = copy["subscription_retry"]
+                else:
+                    if interruption == "cancel":
+                        first.cancel()
+                        with pytest.raises(asyncio.CancelledError):
+                            await first
+                    await h.press(copy["back"])
+                    reopen = copy["subscription"]
+                await paused.cancelled.wait()
+                await h.press(reopen)
+                assert copy["subscription_none"] in h.text()
+                assert source.reads == [OWNER, OWNER]
+                current = h.current()
+                edits = len(h.transport.edits)
+            finally:
+                paused.release.set()
+        await paused.finished.wait()
+        assert h.current() is current and len(h.transport.edits) == edits
+        assert all(
+            copy["subscription_active"] not in (edit.text or "") for edit in h.transport.edits
+        )
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+def test_subscription_requires_owned_current_callback_and_confirmed_loading_frame() -> None:
+    async def deny_edit(request: EditMessageText) -> None:
+        raise TelegramNetworkError(request, "synthetic unconfirmed edit")
+
+    async def scenario() -> None:
+        source = SubscriptionFixture(SUBSCRIPTION)
+        h = Harness(subscription=source)
+        await h.start()
+        original = h.current().message_id
+        action = h.tap("Моя подписка")
+        await h.feed(action.model_copy(update={"from_user": user(OWNER + 1)}))
+        await h.feed(action.model_copy(update={"message": message(99)}))
+        assert not source.reads and not h.transport.edits
+        assert [a.text for a in h.transport.answers] == [COPY["ru"]["stale"]] * 2
+
+        h.transport.before_edit = deny_edit
+        await h.feed(action)
+        await h.feed(action)
+        assert not source.reads and len(h.transport.edits) == 1
+        assert h.transport.answers[-1].text == COPY["ru"]["stale"]
+        h.transport.before_edit = None
+        await h.start()
+        await h.feed(action)
+        assert h.transport.answers[-1].text == COPY["ru"]["stale"] and not source.reads
+        await h.press("Моя подписка")
+        assert COPY["ru"]["subscription_active"] in h.text() and source.reads == [OWNER]
+        assert h.current().message_id == original and len(h.transport.sends) == 1
 
     asyncio.run(scenario())

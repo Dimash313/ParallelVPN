@@ -1,6 +1,7 @@
 """Localized inline keyboards and their allowed transitions."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from secrets import token_urlsafe
 
@@ -9,6 +10,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from parallel_bot.copy import COPY, LANGUAGE_NAMES, localize_number
 from parallel_bot.fixtures import DEVICE_SLOTS, REFERRAL_LINK, TERMS, Quote, Selection
 from parallel_bot.onboarding import Membership
+from parallel_bot.subscription import FRESH_FOR, SubscriptionSnapshot, SubscriptionStatus
 
 CALLBACK_PREFIX = "pv:"
 
@@ -37,6 +39,8 @@ class View:
     language_override: str | None = None
     membership: Membership | None = None
     back_to: Screen = Screen.HOME
+    subscription: SubscriptionSnapshot | None = None
+    subscription_loading: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +81,67 @@ def _summary(view: View, copy: dict[str, str], language: str) -> list[str]:
     return [facts, note]
 
 
+def _localized_utc(value: datetime, copy: dict[str, str], language: str) -> str:
+    text = copy["utc_date"].format(
+        day=f"{value.day:02d}",
+        month=f"{value.month:02d}",
+        year=f"{value.year:04d}",
+        hour=f"{value.hour:02d}",
+        minute=f"{value.minute:02d}",
+    )
+    return _localized_value(text, language)
+
+
+def _localized_value(text: str, language: str) -> str:
+    localized = localize_number(text, language)
+    return f"\u2066{localized}\u2069" if language == "ar" else localized
+
+
+def _traffic(value: int, language: str) -> str:
+    units = ("B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB")
+    power = min(max(value.bit_length() - 1, 0) // 10, len(units) - 1)
+    scale = 1024**power
+    whole, fraction = divmod((100 * value + scale // 2) // scale, 100)
+    number = f"{whole}.{fraction:02d}".rstrip("0").rstrip(".") if fraction else str(whole)
+    if language == "ru":
+        number = number.replace(".", ",")
+    return _localized_value(f"{number} {units[power]}", language)
+
+
+def _subscription(view: View, copy: dict[str, str], language: str) -> list[str]:
+    if view.subscription_loading:
+        return [copy["subscription_loading"]]
+    if view.failed:
+        return [copy["subscription_failure"]]
+
+    snapshot = view.subscription
+    status = snapshot.status if snapshot is not None else SubscriptionStatus.UNKNOWN
+    facts = [f"{copy['status']}: {copy[f'subscription_{status}']}"]
+    if status is SubscriptionStatus.NONE:
+        return facts
+    end = snapshot.expires_at if snapshot is not None else None
+    quota = snapshot.quota_bytes if snapshot is not None else None
+    usage = snapshot.usage if snapshot is not None else None
+    used = usage.used_bytes if usage is not None else None
+    remaining = max(0, quota - used) if quota is not None and used is not None else None
+    expiry = _localized_utc(end, copy, language) if end is not None else "—"
+    facts.append(f"{copy['expiry']}: {expiry}")
+    facts.extend(
+        f"{copy[label]}: {_traffic(value, language) if value is not None else '—'}"
+        for label, value in (
+            ("traffic", quota),
+            ("used_traffic", used),
+            ("remaining_traffic", remaining),
+        )
+    )
+    if usage is not None and snapshot is not None:
+        stale = snapshot.as_of - usage.observed_at >= FRESH_FOR
+        freshness = copy["measurement_stale" if stale else "measurement_fresh"]
+        observed = _localized_utc(usage.observed_at, copy, language)
+        facts.append(f"{copy['measured_at']}: {observed} · {freshness}")
+    return ["\n".join(facts)]
+
+
 def render(view: View, language: str, *, channel_url: str) -> Frame:
     copy = COPY[language]
     selection = view.selection
@@ -93,8 +158,10 @@ def render(view: View, language: str, *, channel_url: str) -> Frame:
             [navigate(Screen.HELP), navigate(Screen.CONNECTION)],
         ]
     elif view.screen == Screen.SUBSCRIPTION:
-        text.append(copy["status"])
+        text.extend(_subscription(view, copy, language))
         rows = [[navigate(Screen.TERMS, "configure")], [navigate(Screen.HOME, "back")]]
+        if view.failed:
+            rows.insert(0, [navigate(Screen.SUBSCRIPTION, "subscription_retry")])
     elif view.screen == Screen.TERMS:
         rows = [
             [

@@ -26,12 +26,15 @@ from parallel_bot.onboarding import (
     MembershipSource,
 )
 from parallel_bot.screens import Frame, Screen, View, render
+from parallel_bot.subscription import SubscriptionSnapshot, SubscriptionSource, valid_subscription
 
 DEFAULT_MAX_SESSIONS = 1024
 DEFAULT_MAX_ACK_TASKS = 32
 DEFAULT_MAX_READ_TASKS = 16
 DEFAULT_MAX_HANDLERS = 64
 DEFAULT_MAX_HANDLERS_PER_SESSION = 4
+
+type FixtureResult = Quote | Membership | SubscriptionSnapshot
 
 
 class NavigationTransport(MessageTransport, Protocol):
@@ -46,7 +49,7 @@ class Session:
     message_id: int | None = None
     frame: Frame | None = None
     admitted: bool = False
-    read: Task[Quote | Membership] | None = None
+    read: Task[FixtureResult] | None = None
 
 
 def _owns_chat(message: Message, user_id: int) -> bool:
@@ -94,6 +97,7 @@ class BotNavigation:
         *,
         onboarding: ChannelOnboarding | None = None,
         membership_source: MembershipSource | None = None,
+        subscription_source: SubscriptionSource | None = None,
         read_timeout: float = 2.0,
         reconcile_send: SendReconciler | None = None,
         transport_timeout: float = DEFAULT_TRANSPORT_TIMEOUT,
@@ -119,13 +123,14 @@ class BotNavigation:
         self._membership = (
             membership_source if membership_source is not None else MembershipFixtures()
         )
+        self._subscriptions = subscription_source
         self._read_timeout = read_timeout
         self._reconcile_send = reconcile_send
         self._transport_timeout = transport_timeout
         self._max_sessions = max_sessions
         self._sessions: dict[int, Session] = {}
         self._acks = _TaskCapacity[None](max_ack_tasks, "max_ack_tasks")
-        self._reads = _TaskCapacity[Quote | Membership](max_read_tasks, "max_read_tasks")
+        self._reads = _TaskCapacity[FixtureResult](max_read_tasks, "max_read_tasks")
         self._max_handlers = max_handlers
         self._max_handlers_per_session = max_handlers_per_session
         self._active_handlers = 0
@@ -222,12 +227,16 @@ class BotNavigation:
                 return
             await self._answer(query)
             language = view.language_override or session.language
+            if view.screen == Screen.SUBSCRIPTION and self._subscriptions is not None:
+                view = replace(view, subscription_loading=True)
             next_frame = self._render(view, language)
             if not await self._show(session, next_frame):
                 return
             session.language = language
-        if view.screen == Screen.SUMMARY or (
-            view.screen == Screen.MEMBERSHIP and view.membership is None
+        if (
+            view.screen == Screen.SUMMARY
+            or view.subscription_loading
+            or (view.screen == Screen.MEMBERSHIP and view.membership is None)
         ):
             await self._resolve(session, view, next_frame, message.chat.id)
 
@@ -267,12 +276,15 @@ class BotNavigation:
         if read is not None and not read.done() and not read.cancelling():
             read.cancel()
 
-    async def _read_fixture(self, view: View, user_id: int) -> Quote | Membership:
+    async def _read_fixture(self, view: View, user_id: int) -> FixtureResult:
         if view.screen == Screen.MEMBERSHIP:
             return await self._membership.read_membership(user_id)
+        if view.screen == Screen.SUBSCRIPTION:
+            assert self._subscriptions is not None
+            return await self._subscriptions.read_subscription(user_id)
         return await self._source.read_quote(view.selection)
 
-    async def _bounded_result(self, task: Task[Quote | Membership]) -> Quote | Membership | None:
+    async def _bounded_result(self, task: Task[FixtureResult]) -> FixtureResult | None:
         try:
             done, _ = await wait((task,), timeout=self._read_timeout)
             return task.result() if done and not task.cancelled() else None
@@ -296,6 +308,16 @@ class BotNavigation:
             if view.screen == Screen.MEMBERSHIP:
                 state = result if isinstance(result, Membership) else Membership.UNAVAILABLE
                 final = View() if state is Membership.MEMBER else replace(view, membership=state)
+            elif view.screen == Screen.SUBSCRIPTION:
+                snapshot = (
+                    result
+                    if isinstance(result, SubscriptionSnapshot)
+                    and valid_subscription(result, user_id)
+                    else None
+                )
+                final = replace(
+                    view, subscription=snapshot, subscription_loading=False, failed=snapshot is None
+                )
             else:
                 final = (
                     replace(view, quote=result)
