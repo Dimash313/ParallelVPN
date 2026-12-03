@@ -55,10 +55,27 @@ pending reads and delivery state, including uncertain attempts and cooldowns.
 Existing users can navigate and explicitly recover delivery at capacity.
 
 Slots are retained for the lifetime of the harness, including when initial
-delivery is unconfirmed. This bounds the session count. Per-chat queue and
-task bounds, durable session state, and cross-process reconciliation remain
-open under BOT2-03.
+delivery is unconfirmed.
 [Assignment](https://github.com/Dimash313/ParallelVPN/issues/92)
+
+## Offline acknowledgement and read capacity
+
+Each `BotNavigation` instance has independent positive integer limits of
+32 pending callback acknowledgements (`max_ack_tasks`) and 16 pending
+quote and membership reads combined (`max_read_tasks`). A task occupies
+its slot until it finishes, including when it ignores a cancellation request
+after a timeout, caller cancellation or screen change. Late task errors are
+collected by the harness.
+
+When acknowledgement capacity is full, navigation skips the acknowledgement
+and still checks callback ownership and the active keyboard. When read
+capacity is full, the current screen shows the existing localized unavailable
+or retry state. A later retry can use a released slot. Late results from
+departed or timed-out reads leave the current screen and admission intact.
+
+BOT2-03 remains open for handler and dispatcher queues, session reclamation,
+durable state, cross-process reconciliation and live Telegram behavior.
+[Assignment](https://github.com/Dimash313/ParallelVPN/issues/97)
 
 ## Official-channel onboarding fixture
 

@@ -1,7 +1,9 @@
 """In-memory private-chat navigation for an injected offline transport."""
 
 from asyncio import Lock, Task, create_task, wait
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field, replace
+from functools import partial
 from math import isfinite
 from typing import Protocol
 
@@ -26,6 +28,8 @@ from parallel_bot.onboarding import (
 from parallel_bot.screens import Frame, Screen, View, render
 
 DEFAULT_MAX_SESSIONS = 1024
+DEFAULT_MAX_ACK_TASKS = 32
+DEFAULT_MAX_READ_TASKS = 16
 
 
 class NavigationTransport(MessageTransport, Protocol):
@@ -47,9 +51,35 @@ def _owns_chat(message: Message, user_id: int) -> bool:
     return message.chat.type == "private" and message.chat.id == user_id and user_id > 0
 
 
-def _consume_read(task: Task[Quote | Membership]) -> None:
-    if not task.cancelled():
-        task.exception()
+class _TaskCapacity[T]:
+    """Own unfinished tasks on one event loop, even after their waiters leave."""
+
+    def __init__(self, capacity: int, setting: str) -> None:
+        if type(capacity) is not int or capacity <= 0:
+            raise ValueError(f"{setting} must be a positive integer")
+        self._capacity = capacity
+        self._tasks: dict[object, Task[T] | None] = {}
+
+    def start(self, operation: Callable[[], Coroutine[object, object, T]]) -> Task[T] | None:
+        if len(self._tasks) >= self._capacity:
+            return None
+        coroutine = operation()
+        slot = object()
+        self._tasks[slot] = None
+        try:
+            task = create_task(coroutine)
+        except BaseException:
+            coroutine.close()
+            del self._tasks[slot]
+            raise
+        self._tasks[slot] = task
+        task.add_done_callback(partial(self._finish, slot))
+        return task
+
+    def _finish(self, slot: object, task: Task[T]) -> None:
+        del self._tasks[slot]
+        if not task.cancelled():
+            task.exception()
 
 
 class BotNavigation:
@@ -66,6 +96,8 @@ class BotNavigation:
         reconcile_send: SendReconciler | None = None,
         transport_timeout: float = DEFAULT_TRANSPORT_TIMEOUT,
         max_sessions: int = DEFAULT_MAX_SESSIONS,
+        max_ack_tasks: int = DEFAULT_MAX_ACK_TASKS,
+        max_read_tasks: int = DEFAULT_MAX_READ_TASKS,
     ) -> None:
         if not isfinite(read_timeout) or read_timeout <= 0:
             raise ValueError("Fixture read timeout must be finite and positive")
@@ -84,6 +116,8 @@ class BotNavigation:
         self._transport_timeout = transport_timeout
         self._max_sessions = max_sessions
         self._sessions: dict[int, Session] = {}
+        self._acks = _TaskCapacity[None](max_ack_tasks, "max_ack_tasks")
+        self._reads = _TaskCapacity[Quote | Membership](max_read_tasks, "max_read_tasks")
 
     async def start(self, message: Message) -> None:
         user = message.from_user
@@ -154,9 +188,9 @@ class BotNavigation:
     async def _answer(self, query: CallbackQuery, text: str | None = None) -> None:
         request = AnswerCallbackQuery(callback_query_id=query.id, text=text)
         try:
-            await await_transport(
-                create_task(self._transport.answer(request)), self._transport_timeout
-            )
+            task = self._acks.start(lambda: self._transport.answer(request))
+            if task is not None:
+                await await_transport(task, self._transport_timeout)
         except Exception:
             # The acknowledgement does not determine whether navigation is authorized.
             return
@@ -182,9 +216,10 @@ class BotNavigation:
     @staticmethod
     def _clear_frame(session: Session) -> None:
         session.frame = None
-        if session.read is not None:
-            session.read.cancel()
-            session.read = None
+        read = session.read
+        session.read = None
+        if read is not None and not read.done() and not read.cancelling():
+            read.cancel()
 
     async def _read_fixture(self, view: View, user_id: int) -> Quote | Membership:
         if view.screen == Screen.MEMBERSHIP:
@@ -205,12 +240,11 @@ class BotNavigation:
         async with session.lock:
             if session.frame is not pending:
                 return
-            task = session.read = create_task(self._read_fixture(view, user_id))
-            task.add_done_callback(_consume_read)
+            task = session.read = self._reads.start(lambda: self._read_fixture(view, user_id))
 
-        result = await self._bounded_result(task)
+        result = await self._bounded_result(task) if task is not None else None
         async with session.lock:
-            if session.frame is not pending:
+            if session.frame is not pending or session.read is not task:
                 return
             session.read = None
             if view.screen == Screen.MEMBERSHIP:

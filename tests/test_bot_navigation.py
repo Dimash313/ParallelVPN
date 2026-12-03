@@ -12,11 +12,16 @@ from aiogram import Bot, Dispatcher
 from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError, TelegramRetryAfter
 from aiogram.methods import AnswerCallbackQuery, EditMessageText, SendMessage
 from aiogram.types import CallbackQuery, Chat, Message, Update, User
-from parallel_bot import delivery
+from parallel_bot import delivery, navigation
 from parallel_bot.copy import COPY
 from parallel_bot.delivery import SendRejected, SendResolution
 from parallel_bot.fixtures import FixtureSource, Quote, QuoteSource, QuoteUnavailable, Selection
-from parallel_bot.navigation import DEFAULT_MAX_SESSIONS, BotNavigation
+from parallel_bot.navigation import (
+    DEFAULT_MAX_ACK_TASKS,
+    DEFAULT_MAX_READ_TASKS,
+    DEFAULT_MAX_SESSIONS,
+    BotNavigation,
+)
 from parallel_bot.onboarding import (
     ChannelOnboarding,
     Membership,
@@ -119,6 +124,8 @@ class Harness:
         timeout: float = 2.0,
         transport_timeout: float = delivery.DEFAULT_TRANSPORT_TIMEOUT,
         max_sessions: int = DEFAULT_MAX_SESSIONS,
+        max_ack_tasks: int = DEFAULT_MAX_ACK_TASKS,
+        max_read_tasks: int = DEFAULT_MAX_READ_TASKS,
     ) -> None:
         self.transport = FakeTransport()
         self.bot = Mock(spec=Bot, id=500)
@@ -135,6 +142,8 @@ class Harness:
                     reconcile_send=self.transport.reconcile_send,
                     transport_timeout=transport_timeout,
                     max_sessions=max_sessions,
+                    max_ack_tasks=max_ack_tasks,
+                    max_read_tasks=max_read_tasks,
                 )
             )
         )
@@ -1246,3 +1255,239 @@ def test_full_capacity_keeps_pending_quote_read_and_frame() -> None:
         assert len(h.transport.edits) == edits + 1
 
     asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+@pytest.mark.parametrize("setting", ["max_ack_tasks", "max_read_tasks"])
+@pytest.mark.parametrize(
+    "value",
+    [0, -1, True, 1.0, "1", None, float("inf"), float("nan")],
+    ids=["zero", "negative", "bool", "float", "str", "none", "inf", "nan"],
+)
+def test_ancillary_capacity_requires_positive_integers(setting: str, value: object) -> None:
+    capacity = cast(int, value)
+    with pytest.raises(ValueError, match=f"{setting} must be a positive integer"):
+        BotNavigation(
+            FakeTransport(),
+            max_ack_tasks=capacity if setting == "max_ack_tasks" else 1,
+            max_read_tasks=capacity if setting == "max_read_tasks" else 1,
+        )
+
+
+@pytest.mark.parametrize("interrupt", ["timeout", "caller_cancelled"])
+def test_ack_capacity_retains_resistant_task_and_preserves_callback_authority(
+    interrupt: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario() -> None:
+        h = Harness(max_ack_tasks=1)
+        second = user(OWNER + 1)
+        await h.start()
+        await h.start(second)
+        owner_action = h.tap("Мой профиль")
+        second_action = h.tap("Моя подписка", actor=second)
+        paused = PausedAttempt()
+        expire = asyncio.Event()
+
+        async def hold_first_ack(request: AnswerCallbackQuery) -> None:
+            if request.callback_query_id == owner_action.id:
+                await paused(request)
+                if interrupt == "timeout":
+                    raise RuntimeError("synthetic late acknowledgement error")
+
+        async def controlled_ack_wait(task: asyncio.Task[None], timeout: float) -> None:
+            if not paused.entered.is_set():
+                await paused.entered.wait()
+                await expire.wait()
+                timeout = 0
+            await delivery.await_transport(task, timeout)
+
+        h.transport.on_answer = hold_first_ack
+        if interrupt == "timeout":
+            monkeypatch.setattr(navigation, "await_transport", controlled_ack_wait)
+
+        async with asyncio.TaskGroup() as tasks:
+            owner = tasks.create_task(h.feed(owner_action))
+            await paused.entered.wait()
+            try:
+                foreign = owner_action.model_copy(update={"from_user": user(OWNER + 2)})
+                stale = second_action.model_copy(update={"data": "pv:stale"})
+                await asyncio.gather(h.feed(foreign), h.feed(stale))
+                assert len(h.transport.answers) == 1 and not h.transport.edits
+
+                if interrupt == "timeout":
+                    expire.set()
+                    await owner
+                    assert COPY["ru"]["profile_text"] in h.text()
+                else:
+                    owner.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await owner
+                    assert COPY["ru"]["home"] in h.text()
+                await paused.cancelled.wait()
+
+                for _ in range(3):
+                    await asyncio.gather(h.feed(foreign), h.feed(stale))
+                await h.feed(second_action)
+                assert COPY["ru"]["status"] in h.text(second.id)
+                assert len(h.transport.answers) == 1 and len(h.transport.sends) == 2
+                assert [edit.chat_id for edit in h.transport.edits].count(second.id) == 1
+                h.transport.on_answer = None
+            finally:
+                paused.release.set()
+        await paused.finished.wait()
+        await asyncio.sleep(0)  # Run the task's completion callback.
+
+        stale = second_action.model_copy(update={"data": "pv:stale"})
+        await h.feed(stale)
+        assert h.transport.answers[-1].text == COPY["ru"]["stale"]
+        await h.feed(h.tap("Назад", actor=second))
+        assert h.transport.answers[-1].text is None
+        assert len(h.transport.answers) == 3 and COPY["ru"]["home"] in h.text(second.id)
+        assert len(h.transport.sends) == 2 and not h.transport.lookups
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+def test_read_capacity_is_shared_and_timeout_keeps_cancelling_quote_counted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scenario() -> None:
+        paused = PausedAttempt()
+        expire = asyncio.Event()
+        reads: list[Selection] = []
+
+        class DelayedQuote:
+            async def read_quote(self, selection: Selection, /) -> Quote:
+                reads.append(selection)
+                if len(reads) == 1:
+                    await paused(selection)
+                    return Quote(selection, price="late fixture")
+                return Quote(selection, price="current fixture")
+
+        async def controlled_wait(
+            tasks: tuple[asyncio.Task[Quote | Membership], ...], *, timeout: float
+        ) -> tuple[set[asyncio.Task[Quote | Membership]], set[asyncio.Task[Quote | Membership]]]:
+            if not paused.entered.is_set():
+                await paused.entered.wait()
+                await expire.wait()
+                timeout = 0
+            return await asyncio.wait(tasks, timeout=timeout)
+
+        monkeypatch.setattr(navigation, "wait", controlled_wait)
+        membership = MutableMembership(Membership.MEMBER)
+        h = Harness(
+            DelayedQuote(),
+            onboarding=ChannelOnboarding(enabled=True, existing_customers=frozenset({OWNER})),
+            membership=membership,
+            max_read_tasks=1,
+        )
+        await h.start_english()
+        await h.terms()
+        await h.press("90 days")
+        second = user(OWNER + 1)
+        async with asyncio.TaskGroup() as tasks:
+            quote = tasks.create_task(h.press("3"))
+            await paused.entered.wait()
+            try:
+                await h.start(second)
+                assert COPY["ru"]["membership_unavailable"] in h.text(second.id)
+                assert not membership.reads and not quote.done()
+
+                expire.set()
+                await quote
+                await paused.cancelled.wait()
+                for _ in range(3):
+                    await h.feed(h.tap("Проверить подписку", actor=second))
+                    await h.press("Retry quote")
+                    assert COPY["ru"]["membership_unavailable"] in h.text(second.id)
+                    assert COPY["en"]["quote_failure"] in h.text()
+                    assert "Devices: 3" in h.text()
+                assert not membership.reads and reads == [Selection(90, 3)]
+                owner_frame, second_frame = h.current(), h.current(second.id)
+            finally:
+                paused.release.set()
+        await paused.finished.wait()
+        await asyncio.sleep(0)  # Run the task's completion callback.
+        assert h.current() is owner_frame and h.current(second.id) is second_frame
+        await h.feed(h.tap("Проверить подписку", actor=second))
+        await h.press("Retry quote")
+        assert COPY["ru"]["home"] in h.text(second.id) and membership.reads == [second.id]
+        assert "current fixture" in h.text() and reads == [Selection(90, 3)] * 2
+        assert all("late fixture" not in (edit.text or "") for edit in h.transport.edits)
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+@pytest.mark.parametrize("interrupt", ["departed_frame", "caller_cancelled"])
+def test_late_membership_cannot_admit_or_clear_newer_read(interrupt: str) -> None:
+    loop_errors: list[object] = []
+
+    async def scenario() -> None:
+        asyncio.get_running_loop().set_exception_handler(
+            lambda _loop, context: loop_errors.append(context["message"])
+        )
+        first, second = PausedAttempt(), PausedAttempt()
+        reads: list[int] = []
+
+        class DelayedMembership:
+            async def read_membership(self, user_id: int, /) -> Membership:
+                reads.append(user_id)
+                if len(reads) == 1:
+                    await first(user_id)
+                    return Membership.MEMBER
+                if len(reads) == 2:
+                    await second(user_id)
+                    raise RuntimeError("synthetic late membership error")
+                return Membership.NOT_MEMBER
+
+        h = Harness(
+            onboarding=ChannelOnboarding(enabled=True),
+            membership=DelayedMembership(),
+            max_read_tasks=2,
+        )
+        stranger = user(OWNER + 1)
+        async with asyncio.TaskGroup() as tasks:
+            original = tasks.create_task(h.start())
+            try:
+                await first.entered.wait()
+                if interrupt == "caller_cancelled":
+                    original.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await original
+                    await first.cancelled.wait()
+                await h.press("Назад")
+                await first.cancelled.wait()
+
+                newer = tasks.create_task(h.press("Вернуться к проверке подписки"))
+                await second.entered.wait()
+                await h.start(stranger)
+                assert COPY["ru"]["membership_unavailable"] in h.text(stranger.id)
+                assert reads == [OWNER, OWNER]
+                current = h.current()
+
+                first.release.set()
+                await first.finished.wait()
+                await asyncio.sleep(0)  # Run the task's completion callback.
+                if interrupt == "departed_frame":
+                    await original
+                assert h.current() is current and not newer.done()
+                await h.press("Назад")
+                await second.cancelled.wait()
+                assert COPY["ru"]["membership_pause"] in h.text()
+                newer.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await newer
+            finally:
+                first.release.set()
+                second.release.set()
+        await second.finished.wait()
+        await asyncio.sleep(0)  # Run the task's completion callback.
+
+        await h.start()
+        assert COPY["ru"]["membership_not_member"] in h.text()
+        assert reads == [OWNER] * 3 and len(h.transport.sends) == 2
+        assert all(
+            COPY["ru"]["home"] != (edit.text or "").split("\n\n")[-1] for edit in h.transport.edits
+        )
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+    assert not loop_errors
