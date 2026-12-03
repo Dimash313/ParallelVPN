@@ -5,15 +5,16 @@ from dataclasses import dataclass, field, replace
 from math import isfinite
 from typing import Protocol
 
-from aiogram.methods import AnswerCallbackQuery, SendMessage
+from aiogram.methods import AnswerCallbackQuery
 from aiogram.types import CallbackQuery, Message
 
 from parallel_bot.copy import COPY, DEFAULT_LANGUAGE
 from parallel_bot.delivery import (
-    DeliveryUnconfirmed,
+    DEFAULT_TRANSPORT_TIMEOUT,
     MessageTransport,
     NavigationDelivery,
-    ReplacementUnresolved,
+    SendReconciler,
+    await_transport,
 )
 from parallel_bot.fixtures import FixtureSource, Quote, QuoteSource, valid_quote
 from parallel_bot.onboarding import (
@@ -36,7 +37,6 @@ class Session:
     delivery: NavigationDelivery | None = None
     message_id: int | None = None
     frame: Frame | None = None
-    started: bool = False
     admitted: bool = False
     read: Task[Quote | Membership] | None = None
 
@@ -59,9 +59,13 @@ class BotNavigation:
         onboarding: ChannelOnboarding | None = None,
         membership_source: MembershipSource | None = None,
         read_timeout: float = 2.0,
+        reconcile_send: SendReconciler | None = None,
+        transport_timeout: float = DEFAULT_TRANSPORT_TIMEOUT,
     ) -> None:
         if not isfinite(read_timeout) or read_timeout <= 0:
             raise ValueError("Fixture read timeout must be finite and positive")
+        if not isfinite(transport_timeout) or transport_timeout <= 0:
+            raise ValueError("Transport timeout must be finite and positive")
         self._transport = transport
         self._source = source if source is not None else FixtureSource()
         self._onboarding = onboarding if onboarding is not None else ChannelOnboarding()
@@ -69,6 +73,8 @@ class BotNavigation:
             membership_source if membership_source is not None else MembershipFixtures()
         )
         self._read_timeout = read_timeout
+        self._reconcile_send = reconcile_send
+        self._transport_timeout = transport_timeout
         self._sessions: dict[int, Session] = {}
 
     async def start(self, message: Message) -> None:
@@ -86,33 +92,14 @@ class BotNavigation:
             view = View(Screen.MEMBERSHIP if gated else Screen.HOME)
             frame = self._render(view, session.language)
             if session.delivery is None:
-                if session.started:
-                    raise ReplacementUnresolved("Confirm the initial navigation message first")
-                # A cancelled or ambiguous send must not start a duplicate menu.
-                session.started = True
-                sent = await self._transport.send(
-                    SendMessage(
-                        chat_id=chat_id,
-                        text=frame.text,
-                        reply_markup=frame.keyboard,
-                        parse_mode=None,
-                    )
-                )
-                if (
-                    not isinstance(sent, Message)
-                    or not _owns_chat(sent, chat_id)
-                    or sent.message_id <= 0
-                ):
-                    raise DeliveryUnconfirmed("Send response did not confirm the private menu")
                 session.delivery = NavigationDelivery(
                     self._transport,
                     chat_id=chat_id,
-                    message_id=sent.message_id,
+                    reconcile_send=self._reconcile_send,
+                    transport_timeout=self._transport_timeout,
                 )
-                session.message_id = sent.message_id
-                session.frame = frame
-            else:
-                await self._show(session, frame)
+            if not await self._show(session, frame):
+                return
         if gated:
             await self._resolve(session, view, frame, chat_id)
 
@@ -142,7 +129,8 @@ class BotNavigation:
             await self._answer(query)
             language = view.language_override or session.language
             next_frame = self._render(view, language)
-            await self._show(session, next_frame)
+            if not await self._show(session, next_frame):
+                return
             session.language = language
         if view.screen == Screen.SUMMARY or (
             view.screen == Screen.MEMBERSHIP and view.membership is None
@@ -150,16 +138,36 @@ class BotNavigation:
             await self._resolve(session, view, next_frame, user.id)
 
     async def _answer(self, query: CallbackQuery, text: str | None = None) -> None:
-        await self._transport.answer(AnswerCallbackQuery(callback_query_id=query.id, text=text))
+        request = AnswerCallbackQuery(callback_query_id=query.id, text=text)
+        try:
+            await await_transport(
+                create_task(self._transport.answer(request)), self._transport_timeout
+            )
+        except Exception:
+            # The acknowledgement does not determine whether navigation is authorized.
+            return
 
     def _render(self, view: View, language: str) -> Frame:
         return render(view, language, channel_url=self._onboarding.channel_url)
 
-    async def _show(self, session: Session, frame: Frame) -> None:
+    async def _show(self, session: Session, frame: Frame) -> bool:
         assert session.delivery is not None
-        result = await session.delivery.deliver(frame.text, reply_markup=frame.keyboard)
+        try:
+            result = await session.delivery.deliver(frame.text, reply_markup=frame.keyboard)
+        except Exception:
+            # Transport errors can contain request details. No retry or fallback is issued here.
+            return False
+        finally:
+            if session.delivery.frame_uncertain:
+                self._clear_frame(session)
         session.message_id = result.message_id
+        self._clear_frame(session)
         session.frame = frame
+        return True
+
+    @staticmethod
+    def _clear_frame(session: Session) -> None:
+        session.frame = None
         if session.read is not None:
             session.read.cancel()
             session.read = None
@@ -200,6 +208,6 @@ class BotNavigation:
                     if isinstance(result, Quote) and valid_quote(result, view.selection)
                     else replace(view, failed=True)
                 )
-            await self._show(session, self._render(final, session.language))
-            if view.screen == Screen.MEMBERSHIP and final.screen == Screen.HOME:
+            shown = await self._show(session, self._render(final, session.language))
+            if shown and view.screen == Screen.MEMBERSHIP and final.screen == Screen.HOME:
                 session.admitted = True
