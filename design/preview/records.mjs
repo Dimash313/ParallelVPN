@@ -20,9 +20,9 @@ export function createRecords(t, number, date, money) {
     const key = 'data' + capitalize(result.state);
     const message = result.state === 'stale' ? t(key, { date: date(result.asOf, true) }) : t(key);
     const retry = ['error', 'unavailable', 'staleQuote'].includes(result.state);
-    return `<div class="data-message" data-state="${result.state}"><p>${message}</p>
+    return `<div class="data-message" data-state="${escape(result.state)}"><p>${message}</p>
       ${retry ? `<button class="button secondary" type="button" data-action="retry"
-        aria-label="${t('retryResource', { resource: t(resourceMessages[resource]) })}">${t('retryRead')}</button>` : ''}</div>`;
+        aria-label="${escape(t('retryResource', { resource: t(resourceMessages[resource]) }))}">${t('retryRead')}</button>` : ''}</div>`;
   }
 
   function addDevice(result) {
@@ -35,7 +35,7 @@ export function createRecords(t, number, date, money) {
     const value = result.value;
     const heading = `<h2 id="plan-name">${value ? isolate(value.name) : t('subscription')}</h2>`;
     if (!value) return heading + stateMessage(result, 'subscription');
-    return `<div class="entitlement" data-lifecycle="${value.status}">${t('subscription')} · ${t('status' + capitalize(value.status))}</div>
+    return `<div class="entitlement" data-lifecycle="${escape(value.status)}">${t('subscription')} · ${t('status' + capitalize(value.status))}</div>
       ${heading}
       ${detailed ? `<dl class="record-facts">
         <div><dt>${t('startsOn')}</dt><dd>${timed(value.startedAt, true)}</dd></div>
@@ -51,7 +51,7 @@ export function createRecords(t, number, date, money) {
       ${value ? `<p class="metric-value"><strong>${number(value.used)}</strong>
         <span>${t('usedOf', { total: number(value.limit) })}</span></p>
         <div class="usage-bar" role="meter" aria-labelledby="traffic-title" aria-valuemin="0" aria-valuemax="${value.limit}"
-          aria-valuenow="${value.used}" aria-valuetext="${t('leftData', { value: number(value.remaining) })}">
+          aria-valuenow="${value.used}" aria-valuetext="${escape(t('leftData', { value: number(value.remaining) }))}">
           <span style="--fill:${value.used / value.limit * 100}%"></span>
         </div>
         ${detailed ? `<dl class="record-facts">
@@ -78,9 +78,9 @@ export function createRecords(t, number, date, money) {
     if (!value) return '';
     const rows = value.items.map(device => `<li class="item-row">
       ${tile(kinds[device.kind])}
-      <div class="item-copy"><strong>${deviceName(device)}</strong><span>${t('registered', { date: date(device.date, true) })}</span></div>
+      <div class="item-copy"><strong>${escape(deviceName(device))}</strong><span>${t('registered', { date: date(device.date, true) })}</span></div>
       ${result.state === 'ready' ? `<button type="button" class="button subtle" data-action="remove" data-device="${escape(device.id)}"
-        aria-label="${t('removeDevice', { name: deviceName(device) })}">${t('remove')}</button>` : ''}
+        aria-label="${escape(t('removeDevice', { name: deviceName(device) }))}">${t('remove')}</button>` : ''}
     </li>`).join('');
     return `<h2 id="device-list-title">${t('deviceList')}</h2>
       ${rows ? `<ul class="item-list">${rows}</ul>` : `<div class="empty">${tile('devices')}
@@ -90,7 +90,7 @@ export function createRecords(t, number, date, money) {
   function quoteSummary(result, selection) {
     const { price, trafficGb, sample } = result.value ?? {};
     const empty = result.state === 'ready' ? t('quoteUnconfigured') : '—';
-    return `<dl class="quote-summary" data-quote-state="${result.state}">
+    return `<dl class="quote-summary" data-quote-state="${escape(result.state)}">
       <div><dt>${t('quoteTerm')}</dt><dd data-quote-term>${t('quoteDays', { value: number(selection.days) })}</dd></div>
       <div><dt>${t('planDeviceSlots')}</dt><dd data-quote-devices>${number(selection.devices)}</dd></div>
       <div><dt>${t('quotePrice')}</dt><dd data-quote-price>${price ? isolate(money(price.amount, price.currency)) : empty}</dd></div>
@@ -102,7 +102,7 @@ export function createRecords(t, number, date, money) {
 
   function paymentList(result) {
     if (!result.value) return stateMessage(result, 'payments');
-    return `<ul class="item-list payment-list">${result.value.map(payment => `<li class="item-row">
+    return `${stateMessage(result, 'payments')}<ul class="item-list payment-list">${result.value.map(payment => `<li class="item-row">
       ${tile('calendar')}
       <div class="item-copy"><strong>${t('subscription')}</strong>
         <span>${timed(payment.date, true)}</span><span><code dir="ltr">${escape(payment.id)}</code></span></div>
