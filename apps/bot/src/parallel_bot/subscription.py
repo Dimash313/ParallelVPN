@@ -42,7 +42,7 @@ class SubscriptionSource(Protocol):
     async def read_subscription(self, chat_id: int, /) -> SubscriptionSnapshot: ...
 
 
-def _is_utc(value: object) -> bool:
+def is_utc(value: object) -> bool:
     return isinstance(value, datetime) and value.tzinfo is UTC
 
 
@@ -54,7 +54,7 @@ def valid_subscription(snapshot: SubscriptionSnapshot, chat_id: int) -> bool:
     if (
         type(snapshot.chat_id) is not int
         or snapshot.chat_id != chat_id
-        or not _is_utc(snapshot.as_of)
+        or not is_utc(snapshot.as_of)
         or not isinstance(snapshot.status, SubscriptionStatus)
     ):
         return False
@@ -72,7 +72,7 @@ def valid_subscription(snapshot: SubscriptionSnapshot, chat_id: int) -> bool:
     if quota is not None and not _valid_bytes(quota):
         return False
     if end is not None:
-        if not _is_utc(end):
+        if not is_utc(end):
             return False
         if snapshot.status in (SubscriptionStatus.ACTIVE, SubscriptionStatus.EXHAUSTED):
             if snapshot.as_of >= end:
@@ -83,7 +83,7 @@ def valid_subscription(snapshot: SubscriptionSnapshot, chat_id: int) -> bool:
         not isinstance(usage, UsageMeasurement)
         or type(usage.period_id) is not str
         or usage.period_id != period
-        or not _is_utc(usage.observed_at)
+        or not is_utc(usage.observed_at)
         or usage.observed_at - snapshot.as_of > FUTURE_SKEW
         or (end is not None and usage.observed_at >= end)
         or not _valid_bytes(usage.used_bytes)

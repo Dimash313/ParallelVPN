@@ -25,6 +25,7 @@ from parallel_bot.onboarding import (
     MembershipFixtures,
     MembershipSource,
 )
+from parallel_bot.registered_devices import DeviceSnapshot, DeviceSource, valid_devices
 from parallel_bot.screens import Frame, Screen, View, render
 from parallel_bot.subscription import SubscriptionSnapshot, SubscriptionSource, valid_subscription
 
@@ -34,7 +35,7 @@ DEFAULT_MAX_READ_TASKS = 16
 DEFAULT_MAX_HANDLERS = 64
 DEFAULT_MAX_HANDLERS_PER_SESSION = 4
 
-type FixtureResult = Quote | Membership | SubscriptionSnapshot
+type FixtureResult = Quote | Membership | SubscriptionSnapshot | DeviceSnapshot
 
 
 class NavigationTransport(MessageTransport, Protocol):
@@ -98,6 +99,7 @@ class BotNavigation:
         onboarding: ChannelOnboarding | None = None,
         membership_source: MembershipSource | None = None,
         subscription_source: SubscriptionSource | None = None,
+        device_source: DeviceSource | None = None,
         read_timeout: float = 2.0,
         reconcile_send: SendReconciler | None = None,
         transport_timeout: float = DEFAULT_TRANSPORT_TIMEOUT,
@@ -124,6 +126,7 @@ class BotNavigation:
             membership_source if membership_source is not None else MembershipFixtures()
         )
         self._subscriptions = subscription_source
+        self._devices = device_source
         self._read_timeout = read_timeout
         self._reconcile_send = reconcile_send
         self._transport_timeout = transport_timeout
@@ -227,15 +230,17 @@ class BotNavigation:
                 return
             await self._answer(query)
             language = view.language_override or session.language
-            if view.screen == Screen.SUBSCRIPTION and self._subscriptions is not None:
-                view = replace(view, subscription_loading=True)
+            if (view.screen == Screen.SUBSCRIPTION and self._subscriptions is not None) or (
+                view.screen == Screen.REGISTERED_DEVICES and self._devices is not None
+            ):
+                view = replace(view, loading=True)
             next_frame = self._render(view, language)
             if not await self._show(session, next_frame):
                 return
             session.language = language
         if (
             view.screen == Screen.SUMMARY
-            or view.subscription_loading
+            or view.loading
             or (view.screen == Screen.MEMBERSHIP and view.membership is None)
         ):
             await self._resolve(session, view, next_frame, message.chat.id)
@@ -282,6 +287,9 @@ class BotNavigation:
         if view.screen == Screen.SUBSCRIPTION:
             assert self._subscriptions is not None
             return await self._subscriptions.read_subscription(user_id)
+        if view.screen == Screen.REGISTERED_DEVICES:
+            assert self._devices is not None
+            return await self._devices.read_devices(user_id)
         return await self._source.read_quote(view.selection)
 
     async def _bounded_result(self, task: Task[FixtureResult]) -> FixtureResult | None:
@@ -315,9 +323,15 @@ class BotNavigation:
                     and valid_subscription(result, user_id)
                     else None
                 )
-                final = replace(
-                    view, subscription=snapshot, subscription_loading=False, failed=snapshot is None
+                final = replace(view, subscription=snapshot, loading=False, failed=snapshot is None)
+            elif view.screen == Screen.REGISTERED_DEVICES:
+                devices = (
+                    result
+                    if isinstance(result, DeviceSnapshot)
+                    and valid_devices(result, user_id, view.device_period_id)
+                    else None
                 )
+                final = replace(view, devices=devices, loading=False, failed=devices is None)
             else:
                 final = (
                     replace(view, quote=result)
