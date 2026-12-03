@@ -18,6 +18,8 @@ from parallel_bot.delivery import SendRejected, SendResolution
 from parallel_bot.fixtures import FixtureSource, Quote, QuoteSource, QuoteUnavailable, Selection
 from parallel_bot.navigation import (
     DEFAULT_MAX_ACK_TASKS,
+    DEFAULT_MAX_HANDLERS,
+    DEFAULT_MAX_HANDLERS_PER_SESSION,
     DEFAULT_MAX_READ_TASKS,
     DEFAULT_MAX_SESSIONS,
     BotNavigation,
@@ -29,7 +31,7 @@ from parallel_bot.onboarding import (
     MembershipSource,
 )
 from parallel_bot.router import create_router
-from parallel_bot.screens import Screen, View, render
+from parallel_bot.screens import Frame, Screen, View, render
 
 OWNER = 101
 DATE = datetime(2026, 1, 1, tzinfo=UTC)
@@ -126,27 +128,28 @@ class Harness:
         max_sessions: int = DEFAULT_MAX_SESSIONS,
         max_ack_tasks: int = DEFAULT_MAX_ACK_TASKS,
         max_read_tasks: int = DEFAULT_MAX_READ_TASKS,
+        max_handlers: int = DEFAULT_MAX_HANDLERS,
+        max_handlers_per_session: int = DEFAULT_MAX_HANDLERS_PER_SESSION,
     ) -> None:
         self.transport = FakeTransport()
         self.bot = Mock(spec=Bot, id=500)
         self.bot.usernames = AsyncMock(return_value=["synthetic_bot"])
         self.dispatcher = Dispatcher(disable_fsm=True)
-        self.dispatcher.include_router(
-            create_router(
-                navigation=BotNavigation(
-                    self.transport,
-                    source,
-                    onboarding=onboarding,
-                    membership_source=membership,
-                    read_timeout=timeout,
-                    reconcile_send=self.transport.reconcile_send,
-                    transport_timeout=transport_timeout,
-                    max_sessions=max_sessions,
-                    max_ack_tasks=max_ack_tasks,
-                    max_read_tasks=max_read_tasks,
-                )
-            )
+        self.navigation = BotNavigation(
+            self.transport,
+            source,
+            onboarding=onboarding,
+            membership_source=membership,
+            read_timeout=timeout,
+            reconcile_send=self.transport.reconcile_send,
+            transport_timeout=transport_timeout,
+            max_sessions=max_sessions,
+            max_ack_tasks=max_ack_tasks,
+            max_read_tasks=max_read_tasks,
+            max_handlers=max_handlers,
+            max_handlers_per_session=max_handlers_per_session,
         )
+        self.dispatcher.include_router(create_router(navigation=self.navigation))
         self.ids = count(1000)
 
     def current(self, owner: int = OWNER) -> Message:
@@ -1491,3 +1494,254 @@ def test_late_membership_cannot_admit_or_clear_newer_read(interrupt: str) -> Non
 
     asyncio.run(asyncio.wait_for(scenario(), timeout=2))
     assert not loop_errors
+
+
+@pytest.mark.parametrize("setting", ["max_handlers", "max_handlers_per_session"])
+@pytest.mark.parametrize(
+    "value",
+    [0, -1, True, 1.0, "1", None, float("inf"), float("nan")],
+    ids=["zero", "negative", "bool", "float", "str", "none", "inf", "nan"],
+)
+def test_handler_limits_require_positive_integers(setting: str, value: object) -> None:
+    limit = cast(int, value)
+    with pytest.raises(ValueError, match=f"{setting} must be a positive integer"):
+        BotNavigation(
+            FakeTransport(),
+            max_handlers=limit if setting == "max_handlers" else 1,
+            max_handlers_per_session=limit if setting == "max_handlers_per_session" else 1,
+        )
+
+
+def test_session_handler_limit_bounds_lock_waiters_and_reuses_cancelled_slot() -> None:
+    async def scenario() -> None:
+        h = Harness(max_handlers=3, max_handlers_per_session=2)
+        await h.start()
+        home = h.current()
+        profile = h.tap("Мой профиль")
+        help_action = h.tap("Помощь")
+        paused = PausedAttempt()
+
+        async def pause_profile_ack(request: AnswerCallbackQuery) -> None:
+            if request.callback_query_id == profile.id:
+                await paused(request)
+
+        async def enter_start(entered: asyncio.Event) -> None:
+            entered.set()
+            await h.navigation.start(message(1, from_user=user(), text="/start"))
+
+        async def enter_callback(entered: asyncio.Event) -> None:
+            entered.set()
+            await h.navigation.callback(help_action)
+
+        h.transport.on_answer = pause_profile_ack
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(h.feed(profile))
+            await paused.entered.wait()
+            try:
+                entered = asyncio.Event()
+                waiter = tasks.create_task(enter_start(entered))
+                await entered.wait()
+                assert not waiter.done()
+
+                stale = help_action.model_copy(update={"data": "pv:stale"})
+                for _ in range(3):
+                    await asyncio.gather(h.start(), h.feed(help_action), h.feed(stale))
+                assert h.current() is home and not h.transport.edits
+                assert [answer.callback_query_id for answer in h.transport.answers] == [profile.id]
+
+                stranger = user(OWNER + 1)
+                await h.feed(help_action.model_copy(update={"from_user": stranger}))
+                await h.start(stranger, chat_id=OWNER)
+                assert h.transport.answers[-1].text == COPY["ru"]["stale"]
+                assert OWNER + 1 not in h.transport.messages
+                await h.start(stranger)
+                assert COPY["ru"]["home"] in h.text(stranger.id)
+
+                waiter.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await waiter
+                entered = asyncio.Event()
+                replacement = tasks.create_task(enter_callback(entered))
+                await entered.wait()
+                assert not replacement.done() and h.current() is home
+            finally:
+                paused.release.set()
+
+        assert COPY["ru"]["profile_text"] in h.text()
+        assert h.transport.answers[-1].text == COPY["ru"]["stale"]
+        assert [edit.message_id for edit in h.transport.edits] == [home.message_id]
+        await h.press("Назад")
+        assert COPY["ru"]["home"] in h.text() and h.current().message_id == home.message_id
+        assert len(h.transport.sends) == 2 and not h.transport.lookups
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+@pytest.mark.parametrize("path", ["start_membership", "callback_quote"])
+def test_instance_handler_limit_covers_reads_and_rejects_before_session_creation(path: str) -> None:
+    async def scenario() -> None:
+        entered, release = asyncio.Event(), asyncio.Event()
+        memberships: list[int] = []
+        quotes: list[Selection] = []
+
+        class DelayedFixtures:
+            async def read_membership(self, user_id: int, /) -> Membership:
+                memberships.append(user_id)
+                if user_id == OWNER:
+                    entered.set()
+                    await release.wait()
+                return Membership.MEMBER
+
+            async def read_quote(self, selection: Selection, /) -> Quote:
+                quotes.append(selection)
+                entered.set()
+                await release.wait()
+                return Quote(selection, price="current fixture")
+
+        fixtures = DelayedFixtures()
+        existing = frozenset({OWNER}) if path == "callback_quote" else frozenset()
+        h = Harness(
+            fixtures,
+            onboarding=ChannelOnboarding(enabled=True, existing_customers=existing),
+            membership=fixtures,
+            max_handlers=1,
+            max_handlers_per_session=2,
+            max_sessions=2,
+        )
+        if path == "callback_quote":
+            await h.start_english()
+            await h.terms()
+            await h.press("90 days")
+
+        async with asyncio.TaskGroup() as tasks:
+            work = h.press("3") if path == "callback_quote" else h.start()
+            active = tasks.create_task(work)
+            await entered.wait()
+            try:
+                pending = h.current()
+                action = h.tap("Change devices" if path == "callback_quote" else "Назад")
+                sends, edits, answers = (
+                    len(h.transport.sends),
+                    len(h.transport.edits),
+                    len(h.transport.answers),
+                )
+                for _ in range(3):
+                    await asyncio.gather(h.start(user(OWNER + 1)), h.start(), h.feed(action))
+                assert not active.done() and h.current() is pending
+                assert len(h.transport.sends) == sends and len(h.transport.edits) == edits
+                assert len(h.transport.answers) == answers and not h.transport.lookups
+                assert memberships == ([] if path == "callback_quote" else [OWNER])
+                assert quotes == ([Selection(90, 3)] if path == "callback_quote" else [])
+            finally:
+                release.set()
+
+        if path == "callback_quote":
+            assert "current fixture" in h.text() and "Devices: 3" in h.text()
+        else:
+            assert COPY["ru"]["home"] in h.text()
+        await h.start(user(OWNER + 2))
+        assert set(h.transport.messages) == {OWNER, OWNER + 2}
+        assert COPY["ru"]["home"] in h.text(OWNER + 2)
+        await h.start(user(language="ar"))
+        assert COPY["en" if path == "callback_quote" else "ru"]["home"] in h.text()
+        assert h.current().message_id == pending.message_id
+        assert memberships == ([OWNER + 2] if path == "callback_quote" else [OWNER, OWNER + 2])
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+@pytest.mark.parametrize("outcome", ["applied", "rate_limited"])
+def test_handler_cancellation_releases_capacity_and_preserves_delivery(
+    outcome: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 0
+    monkeypatch.setattr(delivery, "monotonic_ns", lambda: now)
+
+    async def scenario() -> None:
+        nonlocal now
+        h = Harness(max_handlers=1, max_handlers_per_session=1)
+        paused = PausedAttempt()
+
+        async def interrupt_send(request: SendMessage) -> None:
+            if request.chat_id == OWNER:
+                await paused(request)
+                if outcome == "rate_limited":
+                    raise TelegramRetryAfter(request, "synthetic rate limit", retry_after=3)
+
+        if outcome == "rate_limited":
+            h.transport.before_send = interrupt_send
+        else:
+            h.transport.after_send = interrupt_send
+
+        active = asyncio.create_task(h.start())
+        try:
+            await paused.entered.wait()
+            other = user(OWNER + 1)
+            await asyncio.gather(h.start(other), h.start())
+            assert len(h.transport.sends) == 1 and not h.transport.lookups
+
+            active.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await active
+            await paused.cancelled.wait()
+            await h.start(other)
+            await h.start()
+            assert [request.chat_id for request in h.transport.sends] == [OWNER, other.id]
+            assert not h.transport.lookups and not h.transport.edits
+            assert COPY["ru"]["home"] in h.text(other.id)
+        finally:
+            paused.release.set()
+        await paused.finished.wait()
+
+        pending = h.transport.sends[0]
+        if outcome == "rate_limited":
+            h.transport.before_send = None
+            now = 2_999_999_999
+            await h.start()
+            assert len(h.transport.sends) == 2 and not h.transport.lookups
+            now = 3_000_000_000
+            await h.start()
+            assert len(h.transport.sends) == 3 and not h.transport.lookups
+        else:
+            h.transport.after_send = None
+            applied = h.transport.applied_sends[id(pending)]
+            h.transport.send_resolutions[id(pending)] = applied
+            await h.start()
+            assert len(h.transport.sends) == 2 and len(h.transport.lookups) == 1
+            assert (
+                h.transport.lookups[0] is pending and h.current().message_id == applied.message_id
+            )
+        await h.press("Помощь")
+        assert COPY["ru"]["help_text"] in h.text()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+@pytest.mark.parametrize("path", ["start", "callback"])
+def test_handler_slot_released_on_render_error(path: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken_render(_view: View, _language: str, *, channel_url: str) -> Frame:
+        raise RuntimeError("synthetic render failure")
+
+    async def scenario() -> None:
+        h = Harness(max_handlers=1, max_handlers_per_session=1)
+        await h.start()
+        action = h.tap("Мой профиль")
+        before = h.current()
+
+        async def update() -> None:
+            if path == "start":
+                await h.start()
+            else:
+                await h.feed(action)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(navigation, "render", broken_render)
+            with pytest.raises(RuntimeError, match="synthetic render failure"):
+                await update()
+        assert h.current() is before and not h.transport.edits
+        await update()
+        assert len(h.transport.edits) == 1 and len(h.transport.sends) == 1
+        expected = "home" if path == "start" else "profile_text"
+        assert COPY["ru"][expected] in h.text() and h.current().message_id == before.message_id
+
+    asyncio.run(scenario())

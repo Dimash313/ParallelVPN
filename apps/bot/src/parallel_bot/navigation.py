@@ -30,6 +30,8 @@ from parallel_bot.screens import Frame, Screen, View, render
 DEFAULT_MAX_SESSIONS = 1024
 DEFAULT_MAX_ACK_TASKS = 32
 DEFAULT_MAX_READ_TASKS = 16
+DEFAULT_MAX_HANDLERS = 64
+DEFAULT_MAX_HANDLERS_PER_SESSION = 4
 
 
 class NavigationTransport(MessageTransport, Protocol):
@@ -98,6 +100,8 @@ class BotNavigation:
         max_sessions: int = DEFAULT_MAX_SESSIONS,
         max_ack_tasks: int = DEFAULT_MAX_ACK_TASKS,
         max_read_tasks: int = DEFAULT_MAX_READ_TASKS,
+        max_handlers: int = DEFAULT_MAX_HANDLERS,
+        max_handlers_per_session: int = DEFAULT_MAX_HANDLERS_PER_SESSION,
     ) -> None:
         if not isfinite(read_timeout) or read_timeout <= 0:
             raise ValueError("Fixture read timeout must be finite and positive")
@@ -105,6 +109,10 @@ class BotNavigation:
             raise ValueError("Transport timeout must be finite and positive")
         if type(max_sessions) is not int or max_sessions <= 0:
             raise ValueError("Session capacity must be a positive integer")
+        if type(max_handlers) is not int or max_handlers <= 0:
+            raise ValueError("max_handlers must be a positive integer")
+        if type(max_handlers_per_session) is not int or max_handlers_per_session <= 0:
+            raise ValueError("max_handlers_per_session must be a positive integer")
         self._transport = transport
         self._source = source if source is not None else FixtureSource()
         self._onboarding = onboarding if onboarding is not None else ChannelOnboarding()
@@ -118,12 +126,41 @@ class BotNavigation:
         self._sessions: dict[int, Session] = {}
         self._acks = _TaskCapacity[None](max_ack_tasks, "max_ack_tasks")
         self._reads = _TaskCapacity[Quote | Membership](max_read_tasks, "max_read_tasks")
+        self._max_handlers = max_handlers
+        self._max_handlers_per_session = max_handlers_per_session
+        self._active_handlers = 0
+        self._handlers_by_chat: dict[int, int] = {}
+
+    def _admit_handler(self, chat_id: int) -> bool:
+        # Check and reserve together before the handler's first await.
+        active = self._handlers_by_chat.get(chat_id, 0)
+        if self._active_handlers >= self._max_handlers or active >= self._max_handlers_per_session:
+            return False
+        self._active_handlers += 1
+        self._handlers_by_chat[chat_id] = active + 1
+        return True
+
+    def _release_handler(self, chat_id: int) -> None:
+        self._active_handlers -= 1
+        remaining = self._handlers_by_chat[chat_id] - 1
+        if remaining > 0:
+            self._handlers_by_chat[chat_id] = remaining
+        else:
+            del self._handlers_by_chat[chat_id]
 
     async def start(self, message: Message) -> None:
         user = message.from_user
         if user is None or user.is_bot or not _owns_chat(message, user.id):
             return
         chat_id = message.chat.id
+        if not self._admit_handler(chat_id):
+            return
+        try:
+            await self._start_session(chat_id)
+        finally:
+            self._release_handler(chat_id)
+
+    async def _start_session(self, chat_id: int) -> None:
         session = self._sessions.get(chat_id)
         if session is None:
             # Check and reserve before awaiting within this event loop.
@@ -163,7 +200,16 @@ class BotNavigation:
         ):
             await self._answer(query, COPY[DEFAULT_LANGUAGE]["stale"])
             return
+        if not self._admit_handler(user.id):
+            return
+        try:
+            await self._handle_callback(query, message, session)
+        finally:
+            self._release_handler(user.id)
 
+    async def _handle_callback(
+        self, query: CallbackQuery, message: Message, session: Session
+    ) -> None:
         async with session.lock:
             frame = session.frame
             view = (
@@ -183,7 +229,7 @@ class BotNavigation:
         if view.screen == Screen.SUMMARY or (
             view.screen == Screen.MEMBERSHIP and view.membership is None
         ):
-            await self._resolve(session, view, next_frame, user.id)
+            await self._resolve(session, view, next_frame, message.chat.id)
 
     async def _answer(self, query: CallbackQuery, text: str | None = None) -> None:
         request = AnswerCallbackQuery(callback_query_id=query.id, text=text)
