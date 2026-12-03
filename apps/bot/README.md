@@ -58,6 +58,28 @@ Slots are retained for the lifetime of the harness, including when initial
 delivery is unconfirmed.
 [Assignment](https://github.com/Dimash313/ParallelVPN/issues/92)
 
+## Offline navigation handler capacity
+
+Each `BotNavigation` instance accepts positive integer limits of 64 admitted
+handlers in total (`max_handlers`) and 4 per chat
+(`max_handlers_per_session`) by default. Valid private-chat `/start` and
+callbacks for an existing owned chat share both limits. The harness reserves
+a slot before any session allocation or lock wait. The slot covers the whole
+handler, including fixture reads and any resulting edits. Completion, errors
+and cancellation release it. Work already started by delivery and fixture
+adapters follows its own tracking and recovery rules.
+
+Requests above either limit return immediately without acknowledgement,
+session allocation, edits, sends or reads. Admitted callbacks still check the
+current message and keyboard under the session lock. Invalid or foreign
+callbacks can receive the existing stale reply through the separately capped
+acknowledgement path.
+
+BOT2-03 remains open for upstream dispatcher queues and external tasks,
+session reclamation, durable state, cross-process reconciliation and live
+Telegram behavior.
+[Assignment](https://github.com/Dimash313/ParallelVPN/issues/101)
+
 ## Offline acknowledgement and read capacity
 
 Each `BotNavigation` instance has independent positive integer limits of
@@ -73,8 +95,6 @@ capacity is full, the current screen shows the existing localized unavailable
 or retry state. A later retry can use a released slot. Late results from
 departed or timed-out reads leave the current screen and admission intact.
 
-BOT2-03 remains open for handler and dispatcher queues, session reclamation,
-durable state, cross-process reconciliation and live Telegram behavior.
 [Assignment](https://github.com/Dimash313/ParallelVPN/issues/97)
 
 ## Official-channel onboarding fixture
