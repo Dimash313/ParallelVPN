@@ -84,7 +84,8 @@ Telegram behavior.
 
 Each `BotNavigation` instance has independent positive integer limits of
 32 pending callback acknowledgements (`max_ack_tasks`) and 16 pending
-quote and membership reads combined (`max_read_tasks`). A task occupies
+quote, membership, subscription and registered-device reads combined
+(`max_read_tasks`). A task occupies
 its slot until it finishes, including when it ignores a cancellation request
 after a timeout, caller cancellation or screen change. Late task errors are
 collected by the harness.
@@ -121,6 +122,34 @@ message. Configure and Back remain available throughout. The screen displays
 synthetic data and confers no access or entitlement. Live Telegram client
 rendering remains future acceptance work.
 [Assignment](https://github.com/Dimash313/ParallelVPN/issues/107)
+
+## Synthetic registered devices
+
+**My subscription → Registered devices** displays a read-only list in RU,
+EN or AR. The existing subscription device-count selector remains in the
+Configure flow. Inject `BotNavigation(..., device_source=...)` to supply a
+`DeviceSnapshot` for the owned synthetic chat. The result must match the
+subscription period when the subscription screen has one. Fixtures with
+device facts bind the capacity and inventory to the same period.
+
+The screen numbers devices in list order and displays platform labels from
+a closed set. Optional registration and observation dates are shown in UTC.
+Fixture IDs stay internal. A missing inventory displays as unknown, a
+verified empty tuple displays an empty list, and an aged observation carries
+its timestamp and a stale label. Occupied slots include the registered
+devices and any verified reservations. Free slots require both known capacity
+and known occupancy. Missing values display as dashes and a verified zero
+displays as zero. Caps and inventory range from one to ten slots and zero to
+ten entries respectively. A snapshot above the cap is unavailable in this
+fixture. Reconciliation after a cap reduction remains separate work.
+
+Back returns to **My subscription**. Failed, invalid or saturated reads show
+a localized retry. Device reads use the existing handler limits, confirmed
+loading frame, shared read capacity, deadlines and cancellation guards. The
+fixture displays registrations and slot facts. Live presence, device actions,
+access authorization and actual Telegram-client verification are outside
+this scope.
+[Assignment](https://github.com/Dimash313/ParallelVPN/issues/113)
 
 ## Official-channel onboarding fixture
 

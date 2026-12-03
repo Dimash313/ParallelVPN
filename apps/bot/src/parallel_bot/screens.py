@@ -10,6 +10,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from parallel_bot.copy import COPY, LANGUAGE_NAMES, localize_number
 from parallel_bot.fixtures import DEVICE_SLOTS, REFERRAL_LINK, TERMS, Quote, Selection
 from parallel_bot.onboarding import Membership
+from parallel_bot.registered_devices import DevicePlatform, DeviceSnapshot
 from parallel_bot.subscription import FRESH_FOR, SubscriptionSnapshot, SubscriptionStatus
 
 CALLBACK_PREFIX = "pv:"
@@ -20,6 +21,7 @@ class Screen(StrEnum):
     SUBSCRIPTION = "subscription"
     TERMS = "terms"
     DEVICES = "devices"
+    REGISTERED_DEVICES = "registered_devices"
     SUMMARY = "summary"
     PROFILE = "profile"
     LANGUAGE = "interface_language"
@@ -40,7 +42,9 @@ class View:
     membership: Membership | None = None
     back_to: Screen = Screen.HOME
     subscription: SubscriptionSnapshot | None = None
-    subscription_loading: bool = False
+    loading: bool = False
+    devices: DeviceSnapshot | None = None
+    device_period_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,7 +113,7 @@ def _traffic(value: int, language: str) -> str:
 
 
 def _subscription(view: View, copy: dict[str, str], language: str) -> list[str]:
-    if view.subscription_loading:
+    if view.loading:
         return [copy["subscription_loading"]]
     if view.failed:
         return [copy["subscription_failure"]]
@@ -142,6 +146,54 @@ def _subscription(view: View, copy: dict[str, str], language: str) -> list[str]:
     return ["\n".join(facts)]
 
 
+def _registered_devices(view: View, copy: dict[str, str], language: str) -> list[str]:
+    if view.loading:
+        return [copy["devices_loading"]]
+    if view.failed:
+        return [copy["devices_unavailable"]]
+
+    snapshot = view.devices
+    capacity = snapshot.capacity if snapshot is not None else None
+    occupied = snapshot.occupied if snapshot is not None else None
+    available = capacity - occupied if capacity is not None and occupied is not None else None
+    slots = "\n".join(
+        f"{copy[label]}: {localize_number(value, language) if value is not None else '—'}"
+        for label, value in (
+            ("device_capacity", capacity),
+            ("device_occupied", occupied),
+            ("device_available", available),
+        )
+    )
+    if snapshot is None or snapshot.inventory is None:
+        return [slots, copy["devices_unknown"]]
+
+    inventory = snapshot.inventory
+    observed = inventory.observed_at
+    if observed is None:
+        measurement = copy["measurement_unknown"]
+    else:
+        stale = snapshot.as_of - observed >= FRESH_FOR
+        freshness = copy["measurement_stale" if stale else "measurement_fresh"]
+        measurement = (
+            f"{copy['measured_at']}: {_localized_utc(observed, copy, language)} · {freshness}"
+        )
+    entries = []
+    for index, device in enumerate(inventory.entries, start=1):
+        platform = (
+            copy["device_platform_unknown"]
+            if device.platform is DevicePlatform.UNKNOWN
+            else _localized_value(device.platform.value, language)
+        )
+        line = copy["device_entry"].format(
+            number=localize_number(index, language), platform=platform
+        )
+        if device.registered_at is not None:
+            date = _localized_utc(device.registered_at, copy, language)
+            line = f"{line} · {copy['device_registered_at']}: {date}"
+        entries.append(line)
+    return [slots, measurement, "\n".join(entries) if entries else copy["devices_empty"]]
+
+
 def render(view: View, language: str, *, channel_url: str) -> Frame:
     copy = COPY[language]
     selection = view.selection
@@ -160,8 +212,30 @@ def render(view: View, language: str, *, channel_url: str) -> Frame:
     elif view.screen == Screen.SUBSCRIPTION:
         text.extend(_subscription(view, copy, language))
         rows = [[navigate(Screen.TERMS, "configure")], [navigate(Screen.HOME, "back")]]
+        subscription = view.subscription
+        if not view.loading and (
+            subscription is None or subscription.status is not SubscriptionStatus.NONE
+        ):
+            period = subscription.period_id if subscription is not None else None
+            rows.insert(
+                1,
+                [
+                    (
+                        copy["registered_devices"],
+                        View(Screen.REGISTERED_DEVICES, selection, device_period_id=period),
+                    )
+                ],
+            )
         if view.failed:
             rows.insert(0, [navigate(Screen.SUBSCRIPTION, "subscription_retry")])
+    elif view.screen == Screen.REGISTERED_DEVICES:
+        text.extend(_registered_devices(view, copy, language))
+        rows = [[navigate(Screen.SUBSCRIPTION, "back")]]
+        if view.failed:
+            retry = View(
+                Screen.REGISTERED_DEVICES, selection, device_period_id=view.device_period_id
+            )
+            rows.insert(0, [(copy["devices_retry"], retry)])
     elif view.screen == Screen.TERMS:
         rows = [
             [
