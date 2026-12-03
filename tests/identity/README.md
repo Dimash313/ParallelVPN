@@ -20,3 +20,27 @@ Use independent holder, contender and observer connections in a disposable datab
 | ID-T5.1/T5.2 · Revocation and expiry under contention | Independent connections verify the expected blocker, and an unrelated transaction never gets classified as a blocker. | Run both commit orders for revocation or block against an authorized action. Recheck authority and time after lock acquisition. Confirm denied and rolled-back actions leave no committed effects. |
 
 The fixture assertions use only advisory locks and synthetic time. They do not count as passes for any of the 26 product scenarios.
+
+## Transaction failure fixtures for the I1 audit
+
+Run the nine cases with the existing disposable PostgreSQL harness.
+
+```sh
+PARALLEL_PG_BIN=/usr/lib/postgresql/16/bin uv run --no-sync pytest -v tests/backend/test_identity_transaction_failures.py
+```
+
+The backend suite collects this file in the existing Engineering job. It imports
+`identity_clock` and `identity_checkpoint` explicitly from the sibling Identity
+suite. Four cases observe actual PostgreSQL primary-key, unique, foreign-key and
+row waits after a transaction has already staged a write. The worker reaches the
+exact deadline while waiting, then completes the SQL after the holder rolls back.
+The final clock check rolls back the worker's writes. A fifth case cancels an
+observed row wait, checks SQLSTATE `57014`, rolls back, invalidates the connection
+and verifies that a fresh checkout can write the same staged key.
+
+Four cases compare a cancellation before commit, an acknowledged commit and
+two lost-acknowledgment simulations with opposite durable database outcomes.
+The fixture controls the actual local commit or rollback and hides its result
+from the caller in both loss cases. An independent connection verifies
+visibility. There is no simulated provider, product authorization, network
+fault injection or measurement of transaction budgets.
