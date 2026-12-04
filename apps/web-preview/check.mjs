@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { createFixtureSource, deviceOptions, subscriptionTerms } from '../../design/preview/data.mjs';
 import { createDemoNotificationPreference } from '../../design/preview/demo.mjs';
 import { languages, messageKeys, translate } from '../../design/preview/locale.mjs';
-import { copy } from './copy.mjs';
+import { copy, supportTopics } from './copy.mjs';
 import { startWebPreview } from './serve.mjs';
 
 async function previewOrigin(t) {
@@ -152,4 +152,41 @@ test('cabinet notifications use the existing document and local assets', async t
   const response = await fetch(origin + '/cabinet/notifications/');
   assert.equal(response.status, 404);
   await response.text();
+});
+
+test('web support has only the six ordered topics', () => {
+  assert.deepEqual(supportTopics, ['Plans', 'Access', 'Data', 'Traffic', 'Refunds', 'PrivacyRequests']);
+  assert.ok(Object.isFrozen(supportTopics));
+});
+
+test('every support topic has a distinct question and plain-text answer in RU, EN and AR', () => {
+  const keys = supportTopics.flatMap(topic => [`question${topic}`, `answer${topic}`]);
+  for (const language of Object.keys(languages)) {
+    const messages = copy[language];
+    assert.deepEqual(Object.keys(messages).filter(key => /^(question|answer)/.test(key)).sort(), [...keys].sort());
+    assert.equal(new Set(keys.map(key => messages[key])).size, keys.length);
+    for (const key of ['supportText', ...keys]) {
+      const message = messages[key];
+      assert.ok(typeof message === 'string' && message.trim().length > 0, `${language}/${key}`);
+      assert.doesNotMatch(message, /[<>&]|(?:https?:|mailto:|tel:)|\b(?:www\.|[^\s@]+@[^\s@]+\.)/iu, `${language}/${key}`);
+    }
+  }
+});
+
+test('web support stays in the read-only site and cabinet documents', async t => {
+  const origin = await previewOrigin(t);
+  for (const route of ['/', '/cabinet/']) {
+    const response = await fetch(`${origin}${route}#support`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('set-cookie'), null);
+    assert.match(response.headers.get('content-security-policy'), /connect-src 'none';.*form-action 'none'/);
+    await response.text();
+    for (const path of ['support/', 'refunds/', 'privacy-requests/']) {
+      for (const method of ['GET', 'POST']) {
+        const rejected = await fetch(`${origin}${route}${path}`, { method, redirect: 'manual' });
+        assert.equal(rejected.status, 404, `${method} ${route}${path}`);
+        assert.equal(await rejected.text(), '');
+      }
+    }
+  }
 });
