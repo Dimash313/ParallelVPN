@@ -336,6 +336,94 @@ async function assertReferralLayout(page, lang, label) {
   assert.ok(await link.evaluate(node => node.scrollWidth <= node.clientWidth + 1), label);
 }
 
+async function assertNotificationLayout(page, language, label, status = 'marketingUnset') {
+  const section = page.getByRole('region', { name: msg(language, 'notifications'), exact: true });
+  assert.ok(await section.getByRole('heading', { name: msg(language, 'serviceNotices'), exact: true }).isVisible(), label);
+  assert.ok(await section.getByText(msg(language, 'serviceNoticesHint'), { exact: true }).isVisible(), label);
+  const marketing = section.getByRole('group', { name: msg(language, 'marketingNotices'), exact: true });
+  assert.equal(await marketing.getByRole('radio').count(), 2, label);
+  assert.ok(await marketing.getByText(msg(language, 'marketingHint'), { exact: true }).isVisible(), label);
+  assert.ok(await marketing.getByText(msg(language, 'marketingDemo'), { exact: true }).isVisible(), label);
+  const choices = [['marketingEnable', 'marketingOptedIn'], ['marketingDisable', 'marketingOptedOut']];
+  for (const [key, checkedStatus] of choices) {
+    const choice = marketing.getByRole('radio', { name: msg(language, key), exact: true });
+    assert.equal(await choice.isChecked(), status === checkedStatus, label);
+    assert.ok(await choice.evaluate(input => {
+      const text = input.nextElementSibling;
+      return input.getBoundingClientRect().height >= 44 && text.scrollWidth <= text.clientWidth + 1;
+    }), label);
+  }
+  assert.equal(await section.getByRole('status').textContent(), msg(language, status), label);
+  assert.equal(await page.locator('html').getAttribute('dir'), language === 'ar' ? 'rtl' : 'ltr', label);
+}
+
+async function checkNotificationChoices(page) {
+  await activate(page, 'profile');
+  await assertNotificationLayout(page, 'en', 'initial notification settings');
+  await page.locator('.notification-settings').scrollIntoViewIfNeeded();
+  await screenshot(page, 'notifications-en-dark-unset');
+
+  const context = page.context();
+  const stored = () => page.evaluate(() => ({
+    local: Object.entries(localStorage), session: Object.entries(sessionStorage), cookies: document.cookie,
+  }));
+  const before = await stored();
+  const cookies = await context.cookies();
+  const requests = [];
+  const recordRequest = request => requests.push(request.url());
+  context.on('request', recordRequest);
+  try {
+    await page.locator('#motion-switch').focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await page.locator(':focus').getAttribute('value'), 'opted_in');
+    assert.equal(await page.locator(':focus').evaluate(input => getComputedStyle(input.nextElementSibling).outlineStyle), 'solid');
+    await page.keyboard.press('Space');
+    await assertNotificationLayout(page, 'en', 'keyboard opt in', 'marketingOptedIn');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.locator(':focus').getAttribute('value'), 'opted_out');
+    await assertNotificationLayout(page, 'en', 'keyboard opt out', 'marketingOptedOut');
+    assert.deepEqual(await stored(), before);
+    assert.deepEqual(await context.cookies(), cookies);
+    assert.deepEqual(requests, []);
+  } finally {
+    context.off('request', recordRequest);
+  }
+
+  await activate(page, 'bonuses');
+  await assertReferralLayout(page, 'en', 'bonuses after opt out');
+  await activate(page, 'plans');
+  assert.equal(await page.locator('[data-quote-price]').textContent(), msg('en', 'quoteUnconfigured'));
+  await activate(page, 'profile');
+  await assertNotificationLayout(page, 'en', 'return to profile', 'marketingOptedOut');
+  await page.locator('#profile-language').selectOption('ar');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'profile-language');
+  await page.locator('#theme-auto').check();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.locator('html[data-theme="dark"][data-motion="off"]').waitFor();
+  await assertNotificationLayout(page, 'ar', 'localized auto dark', 'marketingOptedOut');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.locator('html[data-theme="light"][data-motion="off"]').waitFor();
+  await page.setViewportSize(phone);
+  await assertNotificationLayout(page, 'ar', 'localized auto light', 'marketingOptedOut');
+  await page.locator('.notification-settings').evaluate(section => section.scrollIntoView({ block: 'start' }));
+  assert.ok(await page.locator('#marketing-status').evaluate(status =>
+    status.getBoundingClientRect().bottom <= document.querySelector('.rail').getBoundingClientRect().top));
+  await screenshot(page, 'notifications-ar-light-opted-out');
+
+  const saved = await stored();
+  assert.deepEqual(saved.local.map(([key, value]) => [key, JSON.parse(value)]), [
+    ['parallelvpn-preview.preferences', { theme: 'auto', language: 'ar', motion: true }],
+  ]);
+  assert.deepEqual(saved.session, before.session);
+  assert.deepEqual(saved.cookies, before.cookies);
+  await page.reload();
+  await page.locator('#notifications-title').waitFor();
+  await assertNotificationLayout(page, 'ar', 'reload resets choice');
+  assert.equal(await page.locator('#top-theme').inputValue(), 'auto');
+  assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
+  assert.deepEqual(await stored(), saved);
+}
+
 async function assertShareFallbacks(page) {
   await activate(page, 'bonuses');
   const share = page.getByRole('button', { name: msg('ar', 'shareLink') });
@@ -645,17 +733,33 @@ try {
   await checkDataScenarios(dataPage);
   await dataPage.context().close();
 
+  const notificationPage = await pageAt({ locale: 'en-GB', viewport: wide, reducedMotion: 'reduce' });
+  await checkNotificationChoices(notificationPage);
+  await notificationPage.context().close();
+
   let layouts = 0;
   let subscriptionLayouts = 0;
   let referralLayouts = 0;
+  let notificationLayouts = 0;
+  let notificationAutoLayouts = 0;
   let accessibilityScans = 0;
   const incompleteRules = new Set();
+  async function scan(matrix, label) {
+    const { violations, incomplete } = await matrix.evaluate(() => window.axe.run({
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+    }));
+    assert.deepEqual(violations.map(rule => ({ id: rule.id, nodes: rule.nodes.map(node => node.target) })), [], label);
+    incomplete.forEach(rule => incompleteRules.add(rule.id));
+    accessibilityScans++;
+  }
   for (const settings of [
     { viewport: wide }, { viewport: phone }, { viewport: { width: 320, height: 740 } },
     { viewport: { width: 320, height: 740 }, scaleText: true },
   ]) {
     const narrow = settings.viewport.width < 760;
-    const matrix = await pageAt({ viewport: settings.viewport, isMobile: narrow, hasTouch: narrow, reducedMotion: 'reduce' });
+    const matrix = await pageAt({
+      viewport: settings.viewport, isMobile: narrow, hasTouch: narrow, reducedMotion: 'reduce', colorScheme: 'light',
+    });
     if (settings.scaleText) await matrix.addStyleTag({ content: ':root { font-size: 200% !important; }' });
     const scanAccessibility = settings.viewport.width === phone.width;
     if (scanAccessibility) await matrix.addScriptTag({ path: axeSource });
@@ -678,16 +782,24 @@ try {
             await assertDeviceLayout(matrix, language, settings.scaleText, label);
             subscriptionLayouts++;
           }
-          if (scanAccessibility) {
-            const { violations, incomplete } = await matrix.evaluate(() => window.axe.run({
-              runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
-            }));
-            assert.deepEqual(violations.map(rule => ({ id: rule.id, nodes: rule.nodes.map(node => node.target) })), [], label);
-            incomplete.forEach(rule => incompleteRules.add(rule.id));
-            accessibilityScans++;
+          if (tab === 'profile') {
+            assert.equal(await matrix.locator('html').getAttribute('data-theme'), theme, label);
+            assert.equal(await matrix.locator('html').getAttribute('data-motion'), 'off', label);
+            await assertNotificationLayout(matrix, language, label);
+            notificationLayouts++;
           }
+          if (scanAccessibility) await scan(matrix, label);
         }
       }
+      await matrix.locator('#top-theme').selectOption('auto');
+      await activate(matrix, 'profile');
+      const label = `${language} / auto / profile / ${settings.viewport.width} / ${settings.scaleText ? '200%' : '100%'}`;
+      assert.equal(await matrix.locator('html').getAttribute('data-theme'), 'light', label);
+      assert.equal(await matrix.locator('html').getAttribute('data-motion'), 'off', label);
+      await noOverflow(matrix, label);
+      await assertNotificationLayout(matrix, language, label);
+      notificationAutoLayouts++;
+      if (scanAccessibility) await scan(matrix, label);
     }
     await matrix.context().close();
   }
@@ -696,16 +808,20 @@ try {
   assert.equal(layouts, 216);
   assert.equal(subscriptionLayouts, 24);
   assert.equal(referralLayouts, 24);
-  assert.equal(accessibilityScans, 54);
+  assert.equal(notificationLayouts, 24);
+  assert.equal(notificationAutoLayouts, 12);
+  assert.equal(accessibilityScans, 57);
   const artworkContrast = await measureArtContrast(browser, base);
   assert.deepEqual(issues, []);
   await report('chromium.json', {
     commit,
     browser: browser.version(),
     node: process.version,
-    layouts, subscriptionLayouts, referralLayouts, darkContrast, lightContrast, artworkContrast,
+    layouts, subscriptionLayouts, referralLayouts, notificationLayouts, notificationAutoLayouts,
+    darkContrast, lightContrast, artworkContrast,
     accessibility: { scans: accessibilityScans, violations: 0, manualReview: [...incompleteRules].sort() },
     functionality: 'PASS: supplied subscription, traffic, devices and payment states, device button selection and focus, configurable quotes and stale quote rejection, developer-only scenarios, zero versus unknown, retry, routes and Back, keyboard and skip link, dialog focus and device lifecycle, promo/Pulse, invitation link, native-share mock, and clipboard/manual fallbacks, FAQ, saved settings, RTL, Auto, worker and fallback frames and reduced motion; simulated visibility/battery and offscreen pause',
+    notifications: 'PASS: explicit keyboard choices, focus, no requests or storage changes on selection, navigation and locale/theme retention, reload reset, unaffected offers and subscription controls',
   });
 } finally {
   await browser.close();

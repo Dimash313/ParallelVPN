@@ -47,6 +47,20 @@
 .payment-list code { unicode-bidi: isolate; overflow-wrap: anywhere; }
 .payment-value { display: grid; gap: .15rem; min-inline-size: 0; }
 .payment-value span { font-size: .875rem; }
+.notification-settings { margin-block-start: 1rem; }
+.notification-settings h3 { font-size: 1rem; font-weight: 600; }
+.notification-settings .segments {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: stretch;
+  max-inline-size: 30rem;
+}
+.notification-settings .segments span {
+  block-size: 100%; justify-content: center; text-align: center; overflow-wrap: anywhere;
+}
+.notification-settings #marketing-status {
+  margin-block: .75rem 0; color: var(--text); font-weight: 600;
+}
 .demo-switch { margin-block-start: 1rem; }
 .demo-switch .field-select { margin-block-start: .55rem; }
 [data-widget]:empty { display: none; }
