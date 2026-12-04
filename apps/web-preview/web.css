@@ -100,6 +100,24 @@ h3 { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
 .profile-settings .quick-control { max-inline-size: 100%; }
 .motion-control { display: inline-flex; gap: .55rem; align-items: center; min-block-size: 44px; }
 .motion-control input { inline-size: 1.1rem; block-size: 1.1rem; accent-color: var(--action); }
+.cabinet-notifications {
+  margin-block-start: 1rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--line);
+}
+.cabinet-notifications h4 { margin: 0; font-weight: 600; }
+.cabinet-notifications .segments {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: stretch;
+  max-inline-size: 30rem;
+}
+.cabinet-notifications .segments span {
+  block-size: 100%; justify-content: center; text-align: center; overflow-wrap: anywhere;
+}
+.cabinet-notifications #marketing-status {
+  margin-block: .75rem 0; color: var(--text); font-weight: 600;
+}
 .connect-selector {
   display: grid;
   gap: .4rem;
@@ -126,6 +144,7 @@ h3 { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
   font-size: .875rem;
 }
 .footer-content .wordmark img { inline-size: 8rem; }
+.footer-content nav, .footer-content nav a { max-inline-size: 100%; overflow-wrap: anywhere; }
 @media (max-width: 38rem) {
   .header-content .routes { order: 3; flex-basis: 100%; }
   .header-content .wordmark img { inline-size: 8rem; }
