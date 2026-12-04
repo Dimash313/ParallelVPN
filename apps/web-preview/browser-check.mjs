@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
-import { launchPinnedBrowser, verifyCiHead } from '../../design/preview/browser-tools.mjs';
+import { createAxeEvidence, launchPinnedBrowser, verifyCiHead } from '../../design/preview/browser-tools.mjs';
+import { measureWebLeadContrast } from '../../design/preview/contrast-check.mjs';
 import { translate } from '../../design/preview/locale.mjs';
 import { copy, supportTopics } from './copy.mjs';
 import { startWebPreview } from './serve.mjs';
@@ -15,6 +16,10 @@ const base = `http://127.0.0.1:${server.address().port}`;
 const browser = await launchPinnedBrowser();
 const errors = [];
 const output = process.env.EVIDENCE_DIR;
+const axe = createAxeEvidence({
+  surface: 'web', commit, browser: browser.version(), directory: output,
+  tags: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'],
+});
 const routeNames = { '/': 'site', '/cabinet/': 'cabinet', '/connect/': 'connect' };
 const screenshotsByWidth = {
   1440: ['site-ru-dark', 'cabinet-en-dark', 'connect-ru-dark'],
@@ -29,6 +34,7 @@ let supportReflows = 0;
 let supportScans = 0;
 const manualReview = new Set();
 const supportManualReview = new Set();
+const leadContrast = [];
 
 async function inspectNotifications(page, language, status = 'marketingUnset') {
   const msg = key => translate(language, key);
@@ -87,18 +93,10 @@ async function verifyLocalChoices(page) {
   }
 }
 
-async function inspectAxe(page, label, review) {
-  const { violations, incomplete } = await page.evaluate(async () => {
-    const result = await window.axe.run({
-      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
-    });
-    return {
-      violations: result.violations.map(rule => [rule.id, rule.nodes.map(node => node.target)]),
-      incomplete: result.incomplete.map(rule => rule.id),
-    };
-  });
+async function inspectAxe(page, label, review, locale, theme, scenario) {
+  const { violations, incomplete } = await axe.scan(page, { locale, theme, scenario });
   assert.deepEqual(violations, [], label);
-  incomplete.forEach(rule => review.add(rule));
+  incomplete.forEach(node => review.add(node.rule));
 }
 
 async function supportState(page) {
@@ -250,7 +248,7 @@ try {
       }
       layouts++;
       if (width === 390) {
-        await inspectAxe(page, label, manualReview);
+        await inspectAxe(page, label, manualReview, language, theme, 'default');
         scans++;
       }
     }
@@ -261,6 +259,7 @@ try {
         for (const theme of ['dark', 'light']) {
           await change('theme', theme);
           await inspect(route, language, theme);
+          if (width === 390 && route === '/') leadContrast.push(await measureWebLeadContrast(page, language, theme));
           const screenshot = `${name}-${language}-${theme}`;
           if (screenshotsByWidth[width]?.includes(screenshot)) await capture(screenshot);
         }
@@ -488,7 +487,8 @@ try {
               }, open);
               await expand(true);
               if (!reflow) {
-                await inspectAxe(page, label, supportManualReview);
+                const scenario = route === '/' ? 'expanded support, selected quote' : 'expanded support, stale records, marketing opted out';
+                await inspectAxe(page, label, supportManualReview, language, theme, scenario);
                 supportScans++;
               }
               if (screenshot) {
@@ -525,10 +525,15 @@ try {
   assert.equal(supportLayouts, 36);
   assert.equal(supportReflows, 18);
   assert.equal(supportScans, 18);
+  assert.equal(leadContrast.length, 6);
+  const weakestLeadContrast = Math.min(...leadContrast.map(sample => sample.ratio));
+  if (output) await writeFile(resolve(output, 'lead-contrast.json'), JSON.stringify({ commit, samples: leadContrast }, null, 2) + '\n');
   console.log(JSON.stringify({
     commit, browser: browser.version(), layouts, notificationLayouts, notificationReflows, scans,
     supportLayouts, supportReflows, supportScans, violations: 0,
     manualReview: [...manualReview].sort(), supportManualReview: [...supportManualReview].sort(),
+    axeEvidence: await axe.write(),
+    leadContrast: { samples: leadContrast.length, weakest: weakestLeadContrast },
   }));
 } finally {
   await browser.close();

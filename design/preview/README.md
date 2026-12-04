@@ -171,3 +171,29 @@ for that SHA. Its historic benchmark commit is fetched from the public PR #6
 ref during CI only when the commit is missing after the squash merge.
 See the [Mini App evidence](evidence/miniapp/README.md) and
 the previous [visual foundation evidence](evidence/README.md).
+
+### Accessibility evidence
+
+Visual CI writes `axe-node-evidence.json` at the artifact root for Mini App,
+under `web/` for Web, and under `admin/` for Admin. These files identify the
+commit, browser, axe version and tested tags. Each scan records its route
+or screen, locale, requested and resolved theme, viewport and scenario.
+The `incomplete` and `violations` arrays contain axe node targets, reasons
+and relevant computed colors or ARIA facts. The files contain synthetic
+preview observations and omit DOM HTML and form values. Repeated observations
+of a node in different scans count separately.
+
+A null `axeMeasurement` leaves contrast unmeasured by axe. A computed text
+color or ancestor paint layer describes a contributor to the rendered result.
+Gradients, overlays and canvas art may require separate rendered samples.
+Web's `lead-contrast.json` records six reduced-motion samples of the public
+site lead at 390 px in RU, EN and AR in both themes. It compares opaque text
+ink against rendered background pixels across the text rectangles with the ink
+temporarily transparent for capture. The sample coordinates are relative to
+the hero card. The existing Mini App artwork probes report their own sampled
+viewports and phases in `chromium.json`.
+
+Incomplete observations still need review for the affected cases. These
+artifacts cover the pinned desktop Chromium matrices and named pixel samples.
+Physical devices, Telegram WebView, manual motion and contrast review, and
+assistive-technology acceptance remain open.

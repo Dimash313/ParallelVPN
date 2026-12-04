@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 
+import { createAxeEvidence } from './browser-tools.mjs';
 import { createFixtureSource, createResourceReader, deviceOptions, lifecycle, subscriptionTerms } from './data.mjs';
 import { createDemoNotificationPreference } from './demo.mjs';
 import { formatDate, formatMoney, formatNumber, helpTopics, languages, messageKeys, translate } from './locale.mjs';
@@ -19,6 +24,52 @@ const quote = { selection, price: null, trafficGb: null };
 const error = { state: 'error' };
 const ready = value => ({ state: 'ready', value });
 const stale = value => ({ state: 'stale', value, asOf: historicalDate });
+
+test('axe evidence records findings by scenario and keeps indeterminate contrast separate from measurements', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'parallel-axe-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const tags = ['wcag2aa'];
+  const evidence = createAxeEvidence({ surface: 'web', commit: 'fixture', browser: 'fixture', directory, tags });
+  const rule = (id, selector, data) => ({
+    id, description: 'Public axe rule description',
+    nodes: [{ target: [selector], html: '<p>private text</p>', failureSummary: 'private text',
+      any: [{ id, data, relatedNodes: [{ target: ['.panel'], html: 'private text' }] }], all: [], none: [] }],
+  });
+  const incomplete = rule('color-contrast', '.intro', { messageKey: 'bgGradient', contrastRatio: 0 });
+  const violation = rule('color-contrast', '.small', { fgColor: '#333333', bgColor: '#444444', contrastRatio: 1.29 });
+  const card = { localName: 'section' };
+  const paragraph = { localName: 'p', parentElement: card };
+  const browser = {
+    window: { axe: { run: options => {
+      assert.deepEqual(structuredClone(options), { runOnly: { type: 'tag', values: tags } });
+      return { testEngine: { version: 'fixture' }, incomplete: [incomplete], violations: [violation] };
+    } } },
+    location: { pathname: '/cabinet/', search: '?private text' },
+    document: { documentElement: { dataset: { theme: 'light' } }, querySelector: () => paragraph },
+    getComputedStyle: element => ({ color: 'rgb(51, 51, 51)', fontSize: '16px', fontWeight: '400',
+      backgroundColor: 'rgba(0, 0, 0, 0)', backgroundImage: element === card ? 'url(private text)' : 'none',
+      opacity: '1', filter: 'none', backdropFilter: 'none', mixBlendMode: 'normal' }),
+  };
+  const page = {
+    viewportSize: () => ({ width: 390, height: 900 }),
+    evaluate: async (fn, args) => structuredClone(await runInNewContext('(' + fn + ')(tags)', { ...browser, tags: args })),
+  };
+  const scan = await evidence.scan(page, { locale: 'ar', theme: 'auto', scenario: 'expanded support' });
+  assert.equal(scan.incomplete[0].contrast.axeMeasurement, null);
+  assert.deepEqual(scan.incomplete[0].checks, [{ id: 'color-contrast', reasonCode: 'bgGradient', relatedTargets: [['.panel']] }]);
+  assert.deepEqual(scan.violations[0].contrast.axeMeasurement, { foreground: '#333333', background: '#444444', ratio: 1.29 });
+  assert.deepEqual(scan.incomplete[0].contrast.backgroundLayers, [{ element: 'section', color: 'rgba(0, 0, 0, 0)', hasImage: true, hasCompositing: false }]);
+  const path = join(directory, 'axe-node-evidence.json');
+  const saved = await readFile(path, 'utf8');
+  assert.doesNotMatch(saved, /private text/);
+  const summary = await evidence.write();
+  assert.equal(await readFile(path, 'utf8'), saved);
+  assert.deepEqual(summary, { scans: 1, incompleteNodes: 1, violationNodes: 1 });
+  assert.deepEqual(JSON.parse(saved), { commit: 'fixture', surface: 'web', browser: 'fixture', axeVersion: 'fixture', tags,
+    summary, scans: [scan] });
+  assert.deepEqual([scan.route, scan.locale, scan.theme, scan.renderedTheme, scan.scenario, scan.viewport],
+    ['/cabinet/', 'ar', 'auto', 'light', 'expanded support', { width: 390, height: 900 }]);
+});
 
 async function read(resource, source, context = { selection }) {
   const published = [];
