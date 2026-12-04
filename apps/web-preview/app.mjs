@@ -2,7 +2,7 @@ import { icon } from '../../packages/ui/icons.mjs';
 import { mountGeometry } from '../../packages/motion/geometry.mjs';
 import { createFixtureSource, createResourceReader, deviceOptions, quoteForSelection,
   subscriptionTerms, validSelection } from '../../design/preview/data.mjs';
-import { demo, kinds } from '../../design/preview/demo.mjs';
+import { createDemoNotificationPreference, demo, kinds } from '../../design/preview/demo.mjs';
 import { formatDate, formatMoney, formatNumber, languageCodes, languages, translate } from '../../design/preview/locale.mjs';
 import { createRecords } from '../../design/preview/records.mjs';
 import { copy } from './copy.mjs';
@@ -13,6 +13,8 @@ const header = document.querySelector('header');
 const footer = document.querySelector('footer');
 const cabinet = location.pathname === '/cabinet/';
 const connect = location.pathname === '/connect/';
+const notifications = cabinet ? createDemoNotificationPreference() : null;
+const marketingStatus = { unset: 'marketingUnset', opted_in: 'marketingOptedIn', opted_out: 'marketingOptedOut' };
 const platforms = new Map([
   ['android', 'Android'], ['ios', 'iOS'], ['windows', 'Windows'], ['macos', 'macOS'], ['linux', 'Linux'],
 ]);
@@ -137,6 +139,26 @@ function support() {
   </section>`;
 }
 
+function renderNotifications() {
+  const choices = [['opted_in', 'marketingEnable'], ['opted_out', 'marketingDisable']];
+  return `<section class="cabinet-notifications" aria-labelledby="notifications-title">
+    <h3 id="notifications-title">${t('notifications')}</h3>
+    <div class="settings-row">
+      <h4>${t('serviceNotices')}</h4><p>${t('serviceNoticesHint')}</p>
+    </div>
+    <fieldset class="settings-row" aria-describedby="marketing-hint marketing-demo">
+      <legend>${t('marketingNotices')}</legend>
+      <p id="marketing-hint">${t('marketingHint')}</p>
+      <p id="marketing-demo">${t('marketingDemo')}</p>
+      <div class="segments">${choices.map(([value, label]) => `<label>
+        <input type="radio" name="marketing-notices" value="${value}" autocomplete="off"
+          ${notifications.marketing === value ? 'checked' : ''}><span>${t(label)}</span>
+      </label>`).join('')}</div>
+      <p id="marketing-status" role="status">${t(marketingStatus[notifications.marketing])}</p>
+    </fieldset>
+  </section>`;
+}
+
 function renderCabinet() {
   return `<section class="hero card cabinet-hero">
     ${artwork('core')}
@@ -170,6 +192,7 @@ function renderCabinet() {
         .map(value => [value, t('sample' + value[0].toUpperCase() + value.slice(1))]), scenario, 'activity')}
     </div>
     <p>${w('motionNote')}</p>
+    ${renderNotifications()}
   </section>
   ${support()}`;
 }
@@ -286,6 +309,12 @@ function render() {
 
 document.addEventListener('change', event => {
   const field = event.target;
+  if (notifications && field.name === 'marketing-notices') {
+    if (field.checked && notifications.choose(field.value)) {
+      main.querySelector('#marketing-status').textContent = t(marketingStatus[notifications.marketing]);
+    }
+    return;
+  }
   if (field.id === 'connect-platform') {
     platform = platforms.has(field.value) ? field.value : '';
     document.querySelector('#connect-platform-name').textContent = platforms.get(platform) ?? '';

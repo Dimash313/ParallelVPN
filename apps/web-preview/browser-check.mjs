@@ -4,6 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
 import { launchPinnedBrowser, verifyCiHead } from '../../design/preview/browser-tools.mjs';
+import { translate } from '../../design/preview/locale.mjs';
 import { copy } from './copy.mjs';
 import { startWebPreview } from './serve.mjs';
 
@@ -21,6 +22,67 @@ const screenshotsByWidth = {
 };
 let layouts = 0;
 let scans = 0;
+let notificationLayouts = 0;
+let notificationReflows = 0;
+const manualReview = new Set();
+
+async function inspectNotifications(page, language, status = 'marketingUnset') {
+  const msg = key => translate(language, key);
+  const section = page.locator('#settings').getByRole('region', { name: msg('notifications'), exact: true });
+  await section.waitFor();
+  assert.ok(await section.getByRole('heading', { name: msg('serviceNotices'), exact: true }).isVisible());
+  assert.ok(await section.getByText(msg('serviceNoticesHint'), { exact: true }).isVisible());
+  const choices = section.getByRole('group', { name: msg('marketingNotices'), exact: true });
+  assert.equal(await choices.getByRole('radio').count(), 2);
+  assert.ok(await choices.getByText(msg('marketingHint'), { exact: true }).isVisible());
+  assert.ok(await choices.getByText(msg('marketingDemo'), { exact: true }).isVisible());
+  for (const [label, selected] of [['marketingEnable', 'marketingOptedIn'], ['marketingDisable', 'marketingOptedOut']]) {
+    const choice = choices.getByRole('radio', { name: msg(label), exact: true });
+    assert.equal(await choice.isChecked(), status === selected);
+    assert.ok(await choice.evaluate(input => {
+      const caption = input.nextElementSibling;
+      return input.getBoundingClientRect().height >= 44 && caption.scrollWidth <= caption.clientWidth + 1;
+    }));
+  }
+  assert.equal(await section.getByRole('status').textContent(), msg(status));
+}
+
+async function verifyLocalChoices(page) {
+  const context = page.context();
+  const stored = () => page.evaluate(() => ({
+    local: Object.entries(localStorage), session: Object.entries(sessionStorage), cookies: document.cookie,
+  }));
+  const records = () => page.locator('[data-record]').evaluateAll(items => items.map(item => item.innerHTML));
+  const before = await stored();
+  const cookies = await context.cookies();
+  const beforeRecords = await records();
+  const requests = [];
+  const recordRequest = request => requests.push(request.url());
+  context.on('request', recordRequest);
+  try {
+    await page.locator('#fixture').focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await page.locator(':focus').getAttribute('value'), 'opted_in');
+    assert.equal(await page.locator(':focus').evaluate(input =>
+      getComputedStyle(input.nextElementSibling).outlineStyle), 'solid');
+    await page.keyboard.press('Space');
+    await inspectNotifications(page, 'en', 'marketingOptedIn');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.locator(':focus').getAttribute('value'), 'opted_out');
+    await inspectNotifications(page, 'en', 'marketingOptedOut');
+    await page.keyboard.press('ArrowUp');
+    await inspectNotifications(page, 'en', 'marketingOptedIn');
+    await page.getByRole('radio', { name: translate('en', 'marketingDisable'), exact: true }).check();
+    await inspectNotifications(page, 'en', 'marketingOptedOut');
+    assert.deepEqual(await stored(), before);
+    assert.deepEqual(await context.cookies(), cookies);
+    assert.deepEqual(await records(), beforeRecords);
+    assert.deepEqual(requests, []);
+  } finally {
+    context.off('request', recordRequest);
+  }
+}
+
 try {
   const denied = await fetch(base + '/AGENTS.md');
   assert.equal(denied.status, 404);
@@ -38,6 +100,7 @@ try {
       if (!request.url().startsWith(base + '/') || ['fetch', 'xhr'].includes(request.resourceType())) errors.push(request.url());
     });
     await page.goto(base);
+    assert.equal(await page.locator('html').getAttribute('lang'), 'ru');
     const load = () => page.waitForFunction(() => !document.querySelector('[aria-busy="true"]'));
     const change = (id, value) => page.locator('#' + id).selectOption(value);
     async function capture(name, section) {
@@ -66,10 +129,10 @@ try {
       assert.deepEqual(links, ['/', '/cabinet/']);
       assert.equal(await main.locator('form, [data-record], a[download]').count(), 0);
     }
-    async function inspect(route, language, theme, renderedTheme = theme) {
+    async function inspect(route, language, theme, renderedTheme = theme, scale = 100) {
       await load();
       await page.locator('h1').waitFor();
-      const label = `${route} ${language} ${theme} @ ${width}`;
+      const label = `${route} ${language} ${theme} @ ${width} / ${scale}%`;
       assert.equal(await page.locator('html').getAttribute('lang'), language, label);
       assert.equal(await page.locator('html').getAttribute('dir'), language === 'ar' ? 'rtl' : 'ltr', label);
       assert.equal(await page.locator('html').getAttribute('data-motion'), 'off', label);
@@ -79,12 +142,26 @@ try {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), label);
       assert.ok(await page.locator('a[href]').evaluateAll(anchors => anchors.every(a => a.origin === location.origin)), label);
       if (route === '/connect/') await inspectConnect(language);
+      if (route === '/cabinet/') {
+        await inspectNotifications(page, language);
+        notificationLayouts++;
+        if (scale === 200) notificationReflows++;
+      } else {
+        assert.equal(await page.locator('#notifications-title, input[name="marketing-notices"]').count(), 0, label);
+      }
       layouts++;
       if (width === 390) {
-        const violations = await page.evaluate(async () => (await window.axe.run({
-          runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
-        })).violations.map(rule => [rule.id, rule.nodes.map(node => node.target)]));
+        const { violations, incomplete } = await page.evaluate(async () => {
+          const result = await window.axe.run({
+            runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+          });
+          return {
+            violations: result.violations.map(rule => [rule.id, rule.nodes.map(node => node.target)]),
+            incomplete: result.incomplete.map(rule => rule.id),
+          };
+        });
         assert.deepEqual(violations, [], label);
+        incomplete.forEach(rule => manualReview.add(rule));
         scans++;
       }
     }
@@ -98,7 +175,7 @@ try {
           const screenshot = `${name}-${language}-${theme}`;
           if (screenshotsByWidth[width]?.includes(screenshot)) await capture(screenshot);
         }
-        if (route === '/connect/') {
+        if (route === '/connect/' || route === '/cabinet/') {
           await page.emulateMedia({ colorScheme: 'dark' });
           await change('theme', 'auto');
           await inspect(route, language, 'auto', 'dark');
@@ -206,18 +283,82 @@ try {
       await page.locator('html[data-motion="on"]').waitFor();
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.locator('html[data-motion="off"]').waitFor();
+
+      await page.goto(base + '/cabinet/#settings');
+      await change('profile-language', 'en');
+      await load();
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-brand]')].every(img => img.complete));
+      await inspectNotifications(page, 'en');
+      await capture('cabinet-notifications-en-dark-unset', 'notifications-title');
+      await verifyLocalChoices(page);
+
+      await page.locator('.cabinet-links a[href="#subscription"]').click();
+      assert.equal(await page.locator('[data-lifecycle]').getAttribute('data-lifecycle'), 'active');
+      await page.locator('.cabinet-links a[href="#settings"]').click();
+      await inspectNotifications(page, 'en', 'marketingOptedOut');
+      await change('profile-language', 'ar');
+      assert.equal(await page.locator(':focus').getAttribute('id'), 'profile-language');
+      await change('profile-theme', 'light');
+      await inspectNotifications(page, 'ar', 'marketingOptedOut');
+      await change('profile-theme', 'auto');
+      await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' });
+      await page.locator('html[dir="rtl"][data-theme="light"][data-motion="on"]').waitFor();
+      await page.locator('#motion').uncheck();
+      await page.locator('html[data-motion="off"]').waitFor();
+      await inspectNotifications(page, 'ar', 'marketingOptedOut');
+      await change('fixture', 'unknown');
+      await load();
+      assert.equal(await page.locator('[data-record="traffic"] [data-state="unknown"]').count(), 1);
+      await inspectNotifications(page, 'ar', 'marketingOptedOut');
+      await page.setViewportSize({ width: 390, height: 900 });
+      await capture('cabinet-notifications-ar-light-opted-out', 'notifications-title');
+
+      const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('parallelvpn-web.preferences')));
+      const expected = { language: 'ar', theme: 'auto', motion: false };
+      assert.deepEqual(await saved(), expected);
+      await page.reload();
+      await load();
+      assert.deepEqual(await saved(), expected);
+      assert.equal(await page.locator('#fixture').inputValue(), 'default');
+      await inspectNotifications(page, 'ar');
+      await page.getByRole('radio', { name: translate('ar', 'marketingEnable'), exact: true }).check();
+      await inspectNotifications(page, 'ar', 'marketingOptedIn');
+      await page.locator('.routes a[href="/"]').click();
+      await page.locator('#builder').waitFor();
+      await load();
+      assert.equal(await page.locator('#notifications-title').count(), 0);
+      assert.equal(await page.locator('input[name="days"]').count(), 4);
+      assert.equal(await page.locator('input[name="devices"]').count(), 10);
+      await page.locator('.routes a[href="/cabinet/"]').click();
+      await inspectNotifications(page, 'ar');
     }
     if (width === 320) {
       for (const route of Object.keys(routeNames)) {
         await page.locator(`.routes a[href="${route}"]`).click();
         await page.addStyleTag({ content: 'html { font-size: 200% }' });
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), route);
+        if (route === '/cabinet/') {
+          for (const language of ['ru', 'en', 'ar']) {
+            await change('language', language);
+            for (const theme of ['dark', 'light', 'auto']) {
+              await change('theme', theme);
+              await inspect(route, language, theme, theme === 'auto' ? 'dark' : theme, 200);
+            }
+          }
+        }
       }
     }
     await page.close();
   }
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ commit, browser: browser.version(), layouts, scans, violations: 0 }));
+  assert.equal(layouts, 81);
+  assert.equal(notificationLayouts, 36);
+  assert.equal(notificationReflows, 9);
+  assert.equal(scans, 24);
+  console.log(JSON.stringify({
+    commit, browser: browser.version(), layouts, notificationLayouts, notificationReflows, scans,
+    violations: 0, manualReview: [...manualReview].sort(),
+  }));
 } finally {
   await browser.close();
   const closed = once(server, 'close');
