@@ -54,8 +54,28 @@ sessions keep their confirmed keyboard, saved language, onboarding admission,
 pending reads and delivery state, including uncertain attempts and cooldowns.
 Existing users can navigate and explicitly recover delivery at capacity.
 
-Slots are retained for the lifetime of the harness, including when initial
-delivery is unconfirmed.
+By default slots are retained for the lifetime of the harness. Offline tests
+can opt in with `BotNavigation(..., idle_timeout=30.0)`. The timeout is in
+seconds and must be finite and positive. Idle age starts at the latest
+accepted `/start` or callback from the confirmed current keyboard. The
+optional `idle_clock` supplies monotonic seconds for deterministic tests.
+
+When all slots are occupied, a valid, admitted `/start` for a new private
+chat may replace the oldest eligible session at or beyond the idle timeout.
+The smaller chat ID breaks an age tie. Each replacement and reservation
+occurs before the first await. Only a settled home screen with default
+settings and no selection, or a clean failed initial send with no retained
+state, can qualify. Sessions with active handlers, locks, unfinished reads
+or acknowledgements, unresolved delivery, cooldowns, saved language,
+marketing choice or verified membership are retained. Unknown callbacks
+never reserve a slot or renew its idle age.
+
+Reclamation retires the old keyboard locally. The returning chat must send
+`/start` to receive a new message. Each opted-in session has a distinct
+keyboard generation within the harness, even if the transport reuses a
+message ID. Retained sessions keep the normal edit-first recovery. Capacity
+checks neither mutate old messages nor reconcile delivery, and there is no
+background sweep or retired-session history.
 [Assignment](https://github.com/Dimash313/ParallelVPN/issues/92)
 
 ## Offline navigation handler capacity

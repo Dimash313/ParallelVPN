@@ -153,6 +153,16 @@ class NavigationDelivery:
     def frame_uncertain(self) -> bool:
         return self._edit_uncertain or self._pending_send is not None
 
+    @property
+    def settled(self) -> bool:
+        """Return whether delivery has no unfinished operation or recovery state."""
+        return (
+            not self._lock.locked()
+            and not self.frame_uncertain
+            and (self._edit_attempt is None or self._edit_attempt.done())
+            and self._retry_at <= monotonic_ns()
+        )
+
     async def deliver(
         self, text: str, *, reply_markup: InlineKeyboardMarkup | None = None
     ) -> DeliveryResult:
