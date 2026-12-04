@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { keys, label } from './copy.mjs';
-import { allowed, catalogFor, newCampaign, newSession, rolePages,
+import { allowed, catalogFor, healthScenarios, newCampaign, newHealthPreview, newSession, rolePages,
   saveCampaign, saveCatalog, validateCampaign } from './model.mjs';
+import { viewHealth } from './views.mjs';
 
 test('all local strings and role pages have RU, EN and AR copy', () => {
   for (const language of ['ru', 'en', 'ar']) {
@@ -59,4 +60,100 @@ test('catalog flags apply only to the selected combination and never contain num
   assert.equal(saveCatalog(session, 'admin', chosen, { price: 'inReview', allowance: 'unconfigured' }), true);
   assert.equal(catalogFor(session, chosen).price, 'inReview');
   assert.equal(catalogFor(session, { days: 360, devices: 1 }).price, 'unconfigured');
+});
+
+test('health scenarios and component states use closed fixture values', () => {
+  assert.deepEqual(healthScenarios, ['normal', 'degraded', 'unavailable', 'stale', 'unknown', 'recovery']);
+  assert.ok(Object.isFrozen(healthScenarios));
+  const preview = newHealthPreview();
+  const examples = healthScenarios.map(scenario => {
+    assert.equal(preview.select(scenario), true);
+    assert.equal(preview.scenario, scenario);
+    assert.ok(Object.isFrozen(preview.observation));
+    assert.deepEqual(Object.keys(preview.observation).sort(), ['freshness', 'lastState', 'observedAt', 'state']);
+    return [preview.observation.state, preview.observation.freshness];
+  });
+  assert.deepEqual(examples, [
+    ['available', 'current'], ['degraded', 'current'], ['unavailable', 'current'],
+    ['unknown', 'stale'], ['unknown', 'unknown'], ['recovered', 'current'],
+  ]);
+});
+
+test('invalid health choices retain the selected example and observation', () => {
+  const preview = newHealthPreview();
+  preview.select('degraded');
+  const previous = preview.observation;
+  for (const value of ['', 'DEGRADED', 'unknown ', 'toString', '__proto__', {}, 1, null, undefined]) {
+    assert.equal(preview.select(value), false);
+    assert.equal(preview.scenario, 'degraded');
+    assert.equal(preview.observation, previous);
+  }
+});
+
+test('a stale health observation carries historical evidence while missing evidence has no time', () => {
+  const preview = newHealthPreview();
+  preview.select('stale');
+  assert.deepEqual(preview.observation, {
+    state: 'unknown', freshness: 'stale', observedAt: '2026-12-01T09:30:00Z', lastState: 'available',
+  });
+  preview.select('unknown');
+  assert.deepEqual(preview.observation, {
+    state: 'unknown', freshness: 'unknown', observedAt: null, lastState: null,
+  });
+});
+
+test('recovery selects a fixed synthetic snapshot independent of the previous example', () => {
+  const preview = newHealthPreview();
+  preview.select('recovery');
+  const recovery = preview.observation;
+  assert.deepEqual(recovery, {
+    state: 'recovered', freshness: 'current', observedAt: '2026-12-01T10:15:00Z', lastState: null,
+  });
+  preview.select('unavailable');
+  assert.equal(preview.observation.observedAt, '2026-12-01T10:13:00Z');
+  preview.select('recovery');
+  assert.equal(preview.observation, recovery);
+});
+
+test('health reset and a new document restore the normal example independently', () => {
+  const preview = newHealthPreview();
+  const normal = preview.observation;
+  preview.select('unavailable');
+  const another = newHealthPreview();
+  assert.equal(another.scenario, 'normal');
+  assert.equal(another.observation, normal);
+  another.select('stale');
+  preview.reset();
+  assert.equal(preview.scenario, 'normal');
+  assert.equal(preview.observation, normal);
+  assert.equal(another.scenario, 'stale');
+});
+
+test('health is an aggregate read-only view with unchanged role and business state', () => {
+  const pages = {
+    admin: ['overview', 'accounts', 'catalog', 'promotions', 'audit', 'health'],
+    support: ['overview', 'support', 'health'],
+    billing: ['overview', 'payments', 'health'],
+    reviewer: ['overview', 'audit', 'health'],
+  };
+  const session = newSession();
+  saveCampaign(session, 'admin', { ...newCampaign(), name: 'DEMO' });
+  saveCatalog(session, 'admin', { days: 30, devices: 1 }, { price: 'inReview', allowance: 'unconfigured' });
+  const before = structuredClone(session);
+  const health = newHealthPreview();
+  const l = key => label('en', key);
+  for (const scenario of healthScenarios) {
+    health.select(scenario);
+    const view = viewHealth({ l, language: 'en', health });
+    for (const role of Object.keys(pages)) {
+      assert.equal(allowed(role, 'health'), true);
+      assert.equal(viewHealth({ l, language: 'en', health, role, session }), view);
+    }
+    assert.match(view, /data-health-provider="unknown">Unknown</);
+    assert.match(view, /Rendered in this browser/);
+    assert.doesNotMatch(view, /DEMO-|<form\b|<button\b|\bhref=|data-resource=/);
+  }
+  assert.equal(allowed('unknown', 'health'), false);
+  assert.deepEqual(rolePages, pages);
+  assert.deepEqual(session, before);
 });

@@ -1,6 +1,7 @@
 import { icon } from '../../packages/ui/icons.mjs';
 import { demo, kinds } from '../../design/preview/demo.mjs';
-import { cases, scopes, scenarios, categories, campaignStates, unsetStates, deviceOptions,
+import { regions } from '../../design/preview/locale.mjs';
+import { cases, scopes, scenarios, healthScenarios, categories, campaignStates, unsetStates, deviceOptions,
   subscriptionTerms, rolePages } from './model.mjs';
 
 export const symbols = {
@@ -184,9 +185,39 @@ export function viewAudit({ l, date, session }) {
   return auditList(l, date, session.audit, 'audit');
 }
 
-export function viewHealth({ l }) {
-  return `<section class="card section-card">${head('activity', l('health'))}
-    <ul class="item-list">${[['siteReady', 'ready'], ['sourceReady', 'ready'], ['monitoring', 'offline']]
-      .map(([title, state]) => item('activity', l(title), l(state))).join('')}</ul>
-  </section>`;
+const healthKey = (prefix, value) => prefix + value[0].toUpperCase() + value.slice(1);
+
+export function viewHealthObservation({ l, language, observation }) {
+  const { state, freshness, observedAt, lastState } = observation;
+  const timestamp = observedAt && new Intl.DateTimeFormat(regions[language], {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
+  }).format(new Date(observedAt));
+  return `<dl class="record-facts health-facts">
+    <div><dt>${l('healthSource')}</dt><dd data-health-state="${state}"><strong>${l(healthKey('healthState', state))}</strong></dd></div>
+    <div><dt>${l('healthFreshness')}</dt><dd data-health-freshness="${freshness}">${l(healthKey('healthFresh', freshness))}</dd></div>
+    ${timestamp ? `<div><dt>${l('healthObservedAt')}</dt><dd><time datetime="${observedAt}">${timestamp} <bdi dir="ltr">UTC</bdi></time></dd></div>` : ''}
+    ${lastState ? `<div><dt>${l('healthLastState')}</dt><dd data-health-last-state="${lastState}">${l(healthKey('healthState', lastState))}</dd></div>` : ''}
+  </dl>`;
+}
+
+export function viewHealth({ l, language, health }) {
+  const choices = healthScenarios.map(key => [key, l(healthKey('healthScenario', key))]);
+  return `<div class="admin-columns">
+    <section class="card section-card" data-health-local>
+      ${head('check', l('healthLocalFacts'))}
+      <dl class="record-facts health-facts">
+        <div><dt>${l('healthInterface')}</dt><dd>${l('healthRendered')}</dd></div>
+        <div><dt>${l('healthMonitoring')}</dt><dd>${l('unconfigured')}</dd></div>
+        <div><dt>${l('healthProvider')}</dt><dd data-health-provider="unknown">${l('healthStateUnknown')}</dd></div>
+      </dl>
+    </section>
+    <section class="card section-card">
+      ${head('activity', l('healthExamples'))}
+      <p id="health-note">${l('healthNote')}</p>
+      <div class="form-grid">${select('healthScenario', l('healthScenario'), choices, health.scenario, 'health-note')}</div>
+      <div id="health-observation" role="status" aria-atomic="true">
+        ${viewHealthObservation({ l, language, observation: health.observation })}
+      </div>
+    </section>
+  </div>`;
 }

@@ -45,6 +45,26 @@ ID-03 and PAY-05 boundaries. Live staff authorization, payment execution,
 notification dispatch, external services, user data and deployment are
 outside the prototype.
 
+## Offline health diagnostics
+
+All four demo roles see the same read-only aggregate screen. The interface
+reports that it has rendered in this browser. External monitoring is
+unconfigured and provider health is unknown in every scenario.
+
+The diagnostic selector changes a fixed example for the demo data source.
+It offers normal, degraded, unavailable, stale, unknown and recovery
+scenarios. Times are localized UTC fixture observations. A stale sample
+shows its last reported state and time while current status is unknown.
+Missing observations carry no timestamp. Recovery shows a labeled
+simulated snapshot. The fixture neither probes dependencies nor runs
+recovery actions.
+
+The selected example survives in-page navigation, role, language and theme
+changes. **Reset demo session** and reload restore the normal fixture.
+Appearance storage remains separate from diagnostics. Scenario selection
+changes no account, catalog, payment, campaign, audit or permission state.
+[Assignment](https://github.com/Dimash313/ParallelVPN/issues/154)
+
 ## Verify
 
 ```sh
@@ -61,6 +81,11 @@ control exposes the localized policy notice for both choices in RU/EN/AR.
 The browser checks cover
 RU/EN/AR in Dark and Light, three widths, and simulated 200% text at
 320 px. The screenshots use reduced motion for reproducibility.
+The health suite checks all six scenarios in that layout matrix, 200% text
+at 320 and 1440 px, native keyboard selection, Auto theme, reset and reload.
+It verifies identical health output for each demo role, preservation of the
+other controls, and zero additional requests or storage writes during
+scenario changes. The suite reports axe incomplete rules for manual review.
 
 - [Overview · desktop · RU / Dark](evidence/overview-ru-dark.png)
 - [Campaign and notification · desktop · EN / Dark](evidence/campaign-en-dark.png)
