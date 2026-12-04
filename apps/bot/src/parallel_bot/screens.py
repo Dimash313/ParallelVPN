@@ -1,6 +1,6 @@
 """Localized inline keyboards and their allowed transitions."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 from secrets import token_urlsafe
@@ -43,6 +43,14 @@ class MarketingPreference(StrEnum):
     OPTED_OUT = "opted_out"
 
 
+class HelpTopic(StrEnum):
+    SUBSCRIPTION = "help_subscription"
+    USAGE = "help_usage"
+    CONNECTION = "help_connection"
+    REFUNDS = "help_refunds"
+    PRIVACY = "help_privacy"
+
+
 @dataclass(frozen=True, slots=True)
 class View:
     screen: Screen = Screen.HOME
@@ -61,6 +69,7 @@ class View:
     subscription_present: bool = False
     marketing_preference: MarketingPreference = MarketingPreference.UNSET
     marketing_choice: MarketingPreference | None = None
+    help_topic: HelpTopic | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -403,14 +412,20 @@ def render(
             [(copy["help"], View(Screen.HELP, back_to=Screen.MEMBERSHIP_PAUSED))],
         ]
     elif view.screen == Screen.HELP:
-        help_text = "help_text" if view.back_to == Screen.HOME else "membership_help"
-        text.extend((copy[help_text], copy["support_requests"]))
-        back = View(
-            view.back_to,
-            selection,
-            membership=Membership.UNKNOWN if view.back_to == Screen.MEMBERSHIP else None,
-        )
-        rows = [[(copy["back"], back)]]
+        if view.help_topic is None:
+            help_text = "help_text" if view.back_to == Screen.HOME else "membership_help"
+            text.extend((copy[help_text], copy["support_requests"]))
+            rows = [[(copy[topic], replace(view, help_topic=topic))] for topic in HelpTopic]
+            back = View(
+                view.back_to,
+                selection,
+                membership=Membership.UNKNOWN if view.back_to == Screen.MEMBERSHIP else None,
+            )
+        else:
+            text.extend((copy[view.help_topic], copy[f"{view.help_topic}_text"]))
+            rows = []
+            back = replace(view, help_topic=None)
+        rows.append([(copy["back"], back)])
     else:
         text.append(copy[f"{view.screen}_text"])
         if view.screen == Screen.REFERRAL:

@@ -103,14 +103,40 @@ COPY = {
         "membership_unavailable": "The check is temporarily unavailable. Please try again.",
         "membership_pause": "Channel onboarding",
         "membership_resume": "Continue to subscription check",
-        "membership_help": "Use Back to return to channel onboarding and check again.",
-        "support_requests": "For cancellation or refund requests, contact support.",
+        "membership_help": "Choose a topic or use Back to return to channel onboarding.",
         "referral": "Referral program",
         "referral_text": "Sample invitation link",
         "help": "Help",
-        "help_text": (
-            "Open My subscription to choose a term and see the summary. "
-            "Use Back to change your selection."
+        "help_text": "Choose a topic to learn what this demo shows.",
+        "support_requests": "This demo has no configured support or privacy request channel.",
+        "help_subscription": "Subscription and renewal",
+        "help_subscription_text": (
+            "The demo shows subscription status and expiry when known. A plan selection is a "
+            "preview. Renewals require verified confirmation. Charges and renewals are unavailable "
+            "in this demo."
+        ),
+        "help_usage": "Devices and traffic",
+        "help_usage_text": (
+            "The device list shows registrations. Whether a device is online is unknown. "
+            "Traffic readings have an observation time, and older readings are marked stale. "
+            "Missing data is marked unknown. Zero is shown only when confirmed."
+        ),
+        "help_connection": "Connection availability",
+        "help_connection_text": (
+            "VPN connections are unavailable in this demo. Access and client compatibility "
+            "are unverified."
+        ),
+        "help_refunds": "Cancellation and refunds",
+        "help_refunds_text": (
+            "Payment history shows recorded statuses. Refund eligibility requires review. "
+            "The support channel is not configured, so cancellation and refund requests "
+            "are unavailable in this demo."
+        ),
+        "help_privacy": "Privacy and account deletion",
+        "help_privacy_text": (
+            "Account deletion requests require verification of account ownership. "
+            "Request acceptance and confirmed erasure are separate steps. The channel for "
+            "privacy and deletion requests is not configured in this demo."
         ),
         "connection": "Connection status",
         "connection_text": "VPN connection is unavailable in this demo.",
@@ -219,14 +245,41 @@ COPY = {
         "membership_unavailable": "Проверка временно недоступна. Попробуйте ещё раз.",
         "membership_pause": "Подписка на канал отложена",
         "membership_resume": "Вернуться к проверке подписки",
-        "membership_help": "Нажмите «Назад», чтобы вернуться и проверить подписку снова.",
-        "support_requests": "Для отмены подписки или возврата средств обратитесь в поддержку.",
+        "membership_help": "Выберите тему или нажмите «Назад» для возврата к подписке на канал.",
         "referral": "Реферальная программа",
         "referral_text": "Пример ссылки-приглашения",
         "help": "Помощь",
-        "help_text": (
-            "Откройте «Моя подписка», чтобы выбрать срок и увидеть итоги. "
-            "Кнопка «Назад» возвращает к выбору."
+        "help_text": "Выберите тему, чтобы узнать, что показывает демоверсия.",
+        "support_requests": "В демоверсии не настроен канал поддержки и запросов о данных.",
+        "help_subscription": "Подписка и продление",
+        "help_subscription_text": (
+            "Демоверсия показывает статус подписки и срок действия, если они известны. "
+            "Выбранные параметры служат для предварительного просмотра. Для продления нужно "
+            "подтверждение. Списания и продление в демоверсии недоступны."
+        ),
+        "help_usage": "Устройства и трафик",
+        "help_usage_text": (
+            "В списке показаны зарегистрированные устройства. Находится ли устройство в сети, "
+            "неизвестно. Для показаний трафика указано время измерения. Давние показания отмечены "
+            "как устаревшие, отсутствующие данные — как неизвестные. Ноль отображается только "
+            "при подтверждении."
+        ),
+        "help_connection": "Доступность подключения",
+        "help_connection_text": (
+            "В демоверсии VPN-подключение недоступно. Доступ и совместимость клиентов "
+            "не подтверждены."
+        ),
+        "help_refunds": "Отмена подписки и возврат",
+        "help_refunds_text": (
+            "В истории платежей показаны записанные статусы. Возможность возврата нужно "
+            "проверять отдельно. Канал поддержки не настроен, поэтому отправить запрос "
+            "на отмену или возврат в демоверсии нельзя."
+        ),
+        "help_privacy": "Приватность и удаление аккаунта",
+        "help_privacy_text": (
+            "Для запроса на удаление нужно подтвердить, кому принадлежит аккаунт. Приём запроса "
+            "и подтверждение удаления данных — отдельные шаги. В демоверсии не настроен канал "
+            "для запросов о приватности и удалении аккаунта."
         ),
         "connection": "Статус подключения",
         "connection_text": "В деморежиме VPN-подключение недоступно.",
@@ -331,12 +384,39 @@ COPY = {
         "membership_unavailable": "التحقق غير متاح مؤقتًا. يرجى المحاولة مجددًا.",
         "membership_pause": "تم تأجيل الاشتراك في القناة",
         "membership_resume": "العودة إلى التحقق من الاشتراك",
-        "membership_help": "استخدم زر الرجوع للعودة إلى الاشتراك في القناة والتحقق مجددًا.",
-        "support_requests": "تواصل مع الدعم لطلبات الإلغاء أو استرداد الأموال.",
+        "membership_help": "اختر موضوعًا أو استخدم زر الرجوع للعودة إلى الاشتراك في القناة.",
         "referral": "برنامج الإحالة",
         "referral_text": "مثال لرابط الدعوة",
         "help": "المساعدة",
-        "help_text": "افتح «اشتراكي» لاختيار المدة وعرض الملخص. استخدم «رجوع» لتغيير اختيارك.",
+        "help_text": "اختر موضوعًا لمعرفة ما يعرضه هذا الإصدار التجريبي.",
+        "support_requests": "قناة الدعم وطلبات الخصوصية غير مهيأة في هذا العرض التجريبي.",
+        "help_subscription": "الاشتراك والتجديد",
+        "help_subscription_text": (
+            "يعرض الإصدار التجريبي حالة الاشتراك وتاريخ انتهائه عند توفرهما. "
+            "اختيار الخطة للمعاينة. يتطلب التجديد تأكيدًا موثوقًا. "
+            "عمليات الخصم والتجديد غير متاحة في هذا العرض التجريبي."
+        ),
+        "help_usage": "الأجهزة واستهلاك البيانات",
+        "help_usage_text": (
+            "تعرض القائمة الأجهزة المسجلة. حالة اتصال الجهاز غير معروفة. يُعرض وقت قياس "
+            "استهلاك البيانات، ويظهر تنبيه عندما تكون القراءة قديمة. تُعرض البيانات المفقودة "
+            "على أنها غير معروفة. لا يظهر الصفر إلا عند التأكد منه."
+        ),
+        "help_connection": "توفر الاتصال",
+        "help_connection_text": (
+            "اتصال VPN غير متاح في هذا العرض التجريبي. لم يُتحقق من إمكانية الوصول "
+            "أو توافق تطبيقات الاتصال."
+        ),
+        "help_refunds": "الإلغاء واسترداد الأموال",
+        "help_refunds_text": (
+            "يعرض سجل المدفوعات الحالات المسجلة. تتطلب أهلية الاسترداد مراجعة. قناة الدعم "
+            "غير مهيأة، لذلك لا يمكن إرسال طلب إلغاء أو استرداد في هذا العرض التجريبي."
+        ),
+        "help_privacy": "الخصوصية وحذف الحساب",
+        "help_privacy_text": (
+            "يتطلب طلب حذف الحساب التحقق من ملكية الحساب. قبول الطلب وتأكيد محو البيانات "
+            "خطوتان منفصلتان. قناة طلبات الخصوصية والحذف غير مهيأة في هذا العرض التجريبي."
+        ),
         "connection": "حالة الاتصال",
         "connection_text": "اتصال VPN غير متاح في هذا العرض التجريبي.",
         "stale": "انتهت صلاحية هذا الزر. استخدم أحدث قائمة.",
