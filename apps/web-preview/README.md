@@ -1,11 +1,11 @@
-# PARALLEL-WEB-001
+# ParallelVPN web preview
 
-The public site (`/`) and demo cabinet (`/cabinet/`) run as two routes of
-one isolated buildless preview. They share navigation, appearance
-preferences and a local server. The preview imports the existing approved
+The public site (`/`), demo cabinet (`/cabinet/`) and offline connection page
+(`/connect/`) run as routes of one isolated buildless preview. They share
+navigation, appearance preferences and a local server. The preview imports the existing approved
 wordmarks, theme tokens, icons, transitions and geometry from `packages/`.
 It reuses the Mini App's fixture adapter, subscription options, formatters,
-quote and record renderers. The two routes never write subscription data.
+quote and record renderers for the site and cabinet.
 
 ## Run locally
 
@@ -15,10 +15,12 @@ Use the repository-pinned Node version.
 node apps/web-preview/serve.mjs
 ```
 
-Open `http://127.0.0.1:3000/` for the site or
-`http://127.0.0.1:3000/cabinet/` for the cabinet. The server binds to
-loopback by default and serves only the required preview files. There is
-no deployment configuration and the browser uses local assets only.
+Open `http://127.0.0.1:3000/` for the site,
+`http://127.0.0.1:3000/cabinet/` for the cabinet, or
+`http://127.0.0.1:3000/connect/` for the connection page. The server binds
+to loopback by default and serves only the required preview files.
+`/cabinet` and `/connect` redirect to their trailing-slash routes for
+GET and HEAD. The browser uses local assets only.
 
 The website describes lawful VPN use, shows the pending compatibility
 list and offers all 40 subscription configurations. Cost and traffic
@@ -28,6 +30,11 @@ status and expiry, traffic, devices and payment history. Profile settings
 retain language, theme and motion in browser storage. The **Data example**
 selector shows standard, zero, unknown and stale fixture states. Switching
 examples does not edit the account or create a transaction.
+
+The connection page lets you select a platform without signing in.
+Compatibility is pending verification for every platform, and access
+status is unknown. The platform choice lives on the page. Language,
+theme and motion use the existing web preferences.
 
 The prototype uses no real sign-in, Telegram connection, payments, support
 submission, client downloads, VPN connections or publishing. Compatibility
@@ -39,22 +46,24 @@ and legal terms await verification and approval.
 node --test --test-isolation=none apps/web-preview/check.mjs
 npm --prefix design/preview ci --ignore-scripts
 npm --prefix design/preview exec -- playwright install --only-shell chromium
-EVIDENCE_DIR=/tmp/parallel-web-001 node apps/web-preview/browser-check.mjs
+EVIDENCE_DIR=/tmp/parallel-web-visual node apps/web-preview/browser-check.mjs
 ```
 
 The browser suite uses the Mini App's pinned Chromium and axe tooling.
 It checks local routing and resources, keyboard/FAQ navigation, the
 subscription builder, settings and persistence, Auto and reduced motion,
-both routes in RU/EN/AR at 1440, 390 and 320 px in Dark and Light, and
-zero/unknown/stale cabinet data. Chromium screenshots use reduced motion
-for reproducible frames.
+all three routes in RU/EN/AR at 1440, 390 and 320 px in Dark and Light,
+the connection page in Auto, and zero/unknown/stale cabinet data. The
+connection page checks also cover platform selection, keyboard navigation,
+localized status and the absence of external requests. Chromium
+screenshots use reduced motion for reproducible frames.
 
 - [Public site · RU / Dark](evidence/site-ru-dark.png)
 - [Subscription builder · EN / Dark](evidence/builder-en-dark.png)
 - [Cabinet · EN / Dark](evidence/cabinet-en-dark.png)
 - [Mobile cabinet · AR / RTL / Light](evidence/cabinet-ar-light.png)
 
-The required Engineering checks run the site and cabinet fixture tests at
+The required Engineering checks run the web fixture tests at
 the PR head. Secret scan remains a separate required check. The non-required
 Visual checks run the Chromium suite for relevant pull requests, including
 changes to this preview, and for pushes that change `visual.yml`. Screenshots
