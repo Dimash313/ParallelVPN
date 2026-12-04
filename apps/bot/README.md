@@ -192,6 +192,25 @@ localized retry. History uses the shared handler and read limits, confirmed
 loading frame, deadline and cancellation guards.
 [Assignment](https://github.com/Dimash313/ParallelVPN/issues/120)
 
+## Synthetic notification preferences
+
+**My profile → Notifications** explains required service and security notices
+separately from optional marketing. The screen has labeled buttons for both
+marketing choices in Russian, English and Arabic. The initial state is unset,
+with marketing off by default. The demo choice stays in the owner's private
+chat session through navigation, a language change and repeated `/start`.
+Subscription management and product offers remain available in every state.
+The choice exists only in memory and creates no real consent or dispatch.
+
+Changing the choice first delivers an intermediate frame with no displayed
+choice. The session commits the choice only after that frame is confirmed.
+If confirmation fails or the callback is cancelled before that point, the
+previous choice remains. If the result frame fails after the commit, reopening
+Notifications from the profile shows the saved demo choice once delivery
+recovers. `/start` uses the normal edit-first recovery for an uncertain frame.
+An already selected choice needs only a refresh. Foreign, stale or unconfirmed
+keyboards cannot change the setting.
+
 ## Official-channel onboarding fixture
 
 The requirement is disabled by default. An offline harness enables it by

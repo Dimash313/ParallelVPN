@@ -27,6 +27,7 @@ class Screen(StrEnum):
     REGISTERED_DEVICES = "registered_devices"
     SUMMARY = "summary"
     PROFILE = "profile"
+    NOTIFICATIONS = "notifications"
     PAYMENT_HISTORY = "payment_history"
     LANGUAGE = "interface_language"
     REFERRAL = "referral"
@@ -34,6 +35,12 @@ class Screen(StrEnum):
     CONNECTION = "connection"
     MEMBERSHIP = "membership"
     MEMBERSHIP_PAUSED = "membership_pause"
+
+
+class MarketingPreference(StrEnum):
+    UNSET = "unset"
+    OPTED_IN = "opted_in"
+    OPTED_OUT = "opted_out"
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +59,8 @@ class View:
     payment_history: PaymentHistory | None = None
     trial_status: TrialStatus = TrialStatus.UNKNOWN
     subscription_present: bool = False
+    marketing_preference: MarketingPreference = MarketingPreference.UNSET
+    marketing_choice: MarketingPreference | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -342,8 +351,24 @@ def render(view: View, language: str, *, channel_url: str) -> Frame:
         rows = [
             [navigate(Screen.LANGUAGE)],
             [navigate(Screen.PAYMENT_HISTORY)],
+            [navigate(Screen.NOTIFICATIONS)],
             [navigate(Screen.HOME, "back")],
         ]
+    elif view.screen == Screen.NOTIFICATIONS:
+        text.extend((copy["service_notices"], copy["marketing_notices"], copy["marketing_demo"]))
+        rows = []
+        if view.loading:
+            text.append(copy["marketing_updating"])
+        else:
+            text.append(copy[f"marketing_{view.marketing_preference}"])
+            rows = [
+                [(copy[label], View(Screen.NOTIFICATIONS, selection, marketing_choice=choice))]
+                for label, choice in (
+                    ("marketing_enable", MarketingPreference.OPTED_IN),
+                    ("marketing_disable", MarketingPreference.OPTED_OUT),
+                )
+            ]
+        rows.append([navigate(Screen.PROFILE, "back")])
     elif view.screen == Screen.PAYMENT_HISTORY:
         text.extend(_payment_history(view, copy, language))
         rows = [[navigate(Screen.PROFILE, "back")]]

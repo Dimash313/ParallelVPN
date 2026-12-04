@@ -27,7 +27,7 @@ from parallel_bot.onboarding import (
 )
 from parallel_bot.payment_history import PaymentHistory, PaymentHistorySource, valid_payment_history
 from parallel_bot.registered_devices import DeviceSnapshot, DeviceSource, valid_devices
-from parallel_bot.screens import Frame, Screen, View, render
+from parallel_bot.screens import Frame, MarketingPreference, Screen, View, render
 from parallel_bot.subscription import SubscriptionSnapshot, SubscriptionSource, valid_subscription
 from parallel_bot.trial import TrialSnapshot, TrialSource, TrialStatus, valid_trial
 
@@ -55,6 +55,7 @@ class Session:
     frame: Frame | None = None
     admitted: bool = False
     read: Task[FixtureResult] | None = None
+    marketing_preference: MarketingPreference = MarketingPreference.UNSET
 
 
 def _owns_chat(message: Message, user_id: int) -> bool:
@@ -238,6 +239,9 @@ class BotNavigation:
                 return
             await self._answer(query)
             language = view.language_override or session.language
+            if view.screen == Screen.NOTIFICATIONS:
+                await self._show_notifications(session, view)
+                return
             if (
                 (view.screen == Screen.SUBSCRIPTION and self._subscriptions is not None)
                 or (view.screen == Screen.REGISTERED_DEVICES and self._devices is not None)
@@ -255,6 +259,18 @@ class BotNavigation:
             or (view.screen == Screen.MEMBERSHIP and view.membership is None)
         ):
             await self._resolve(session, view, next_frame, message.chat.id)
+
+    async def _show_notifications(self, session: Session, view: View) -> None:
+        choice = view.marketing_choice
+        if choice is not None and choice is not session.marketing_preference:
+            # An edit can become visible even if its confirmation is lost. Show no
+            # choice in the intermediate frame until its delivery is confirmed.
+            pending = self._render(replace(view, loading=True), session.language)
+            if not await self._show(session, pending):
+                return
+            session.marketing_preference = choice
+        current = replace(view, marketing_preference=session.marketing_preference)
+        await self._show(session, self._render(current, session.language))
 
     async def _answer(self, query: CallbackQuery, text: str | None = None) -> None:
         request = AnswerCallbackQuery(callback_query_id=query.id, text=text)

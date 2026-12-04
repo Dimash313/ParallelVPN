@@ -275,7 +275,7 @@ def test_language_selection_back_and_session_ownership() -> None:
         stale_choice = h.tap("English")
         await h.press("Назад")
         assert "Язык: русский" in h.text()
-        assert h.labels() == [["Язык интерфейса"], ["История платежей"], ["Назад"]]
+        assert h.labels() == [["Язык интерфейса"], ["История платежей"], ["Уведомления"], ["Назад"]]
         await h.feed(stale_choice)
         assert h.transport.answers[-1].text == COPY["ru"]["stale"]
         await h.press("Язык интерфейса")
@@ -2850,6 +2850,7 @@ def test_payment_history_localizes_records_and_returns_to_profile(
         assert h.labels() == [
             [copy["interface_language"]],
             [copy["payment_history"]],
+            [copy["notifications"]],
             [copy["back"]],
         ]
         assert h.current().message_id == message_id and len(h.transport.sends) == 1
@@ -3519,3 +3520,288 @@ def test_late_trial_result_cannot_replace_newer_frame(
         assert h.text().endswith(copy["trial_pending"]) and source.reads == [OWNER, OWNER]
 
     asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+async def open_notifications(
+    h: Harness, language: str = "ru", *, actor: User | None = None
+) -> None:
+    copy = COPY[language]
+    await h.feed(h.tap(copy["profile"], actor=actor))
+    await h.feed(h.tap(copy["notifications"], actor=actor))
+
+
+@pytest.mark.parametrize("language", ["ru", "en", "ar"])
+def test_notification_choices_are_localized_available_and_edit_first(language: str) -> None:
+    async def scenario() -> None:
+        h = Harness()
+        copy = COPY[language]
+        await subscription_menu(h, language)
+        original = h.current().message_id
+        assert copy["notifications"] not in {button for row in h.labels() for button in row}
+        await open_notifications(h, language)
+        sections = [
+            copy["demo"],
+            copy["notifications"],
+            copy["service_notices"],
+            copy["marketing_notices"],
+            copy["marketing_demo"],
+        ]
+        choices = [[copy["marketing_enable"]], [copy["marketing_disable"]], [copy["back"]]]
+        assert h.text().split("\n\n") == [*sections, copy["marketing_unset"]]
+        for action, state in (
+            ("marketing_enable", "marketing_opted_in"),
+            ("marketing_disable", "marketing_opted_out"),
+            ("marketing_enable", "marketing_opted_in"),
+            ("marketing_disable", "marketing_opted_out"),
+        ):
+            assert h.labels() == choices
+            await h.press(copy[action])
+            assert h.text().split("\n\n") == [*sections, copy[state]]
+        assert h.labels() == choices
+        await h.press(copy["back"])
+        assert copy["profile_text"] in h.text()
+        await h.press(copy["notifications"])
+        assert h.text().endswith(copy["marketing_opted_out"])
+        await h.press(copy["back"])
+        await h.press(copy["back"])
+        await h.press(copy["subscription"])
+        await h.press(copy["configure"])
+        assert h.text().split("\n\n")[1] == copy["terms"]
+        await h.start()
+        await open_notifications(h, language)
+        assert h.text().endswith(copy["marketing_opted_out"])
+        assert h.current().message_id == original and len(h.transport.sends) == 1
+        assert all(
+            edit.message_id == original and edit.parse_mode is None for edit in h.transport.edits
+        )
+        assert not h.transport.lookups
+
+    asyncio.run(scenario())
+
+
+def test_demo_marketing_choice_survives_language_change_and_has_no_persistent_state() -> None:
+    async def scenario() -> None:
+        h = Harness()
+        ru, ar = COPY["ru"], COPY["ar"]
+        await h.start()
+        await open_notifications(h)
+        await h.press(ru["marketing_enable"])
+        await h.press(ru["back"])
+        await h.press(ru["interface_language"])
+        await h.press("العربية")
+        await h.press(ar["notifications"])
+        assert h.text().endswith(ar["marketing_opted_in"])
+        await h.start(user(language="en"))
+        await open_notifications(h, "ar")
+        assert h.text().endswith(ar["marketing_opted_in"])
+        fresh = Harness()
+        await fresh.start()
+        await open_notifications(fresh)
+        assert fresh.text().endswith(ru["marketing_unset"])
+
+    asyncio.run(scenario())
+
+
+def test_notification_choices_require_owned_confirmed_frame_and_keep_admission() -> None:
+    async def scenario() -> None:
+        other = user(OWNER + 1)
+        membership = MutableMembership(Membership.NOT_MEMBER)
+        h = Harness(onboarding=ChannelOnboarding(enabled=True), membership=membership)
+        copy = COPY["ru"]
+        await h.start()
+        assert h.text().endswith(copy["membership_not_member"])
+        assert copy["profile"] not in {button for row in h.labels() for button in row}
+        membership.state = Membership.MEMBER
+        await h.press(copy["membership_check"])
+        await h.start(other)
+        await open_notifications(h)
+        await open_notifications(h, actor=other)
+        assert h.text().endswith(copy["marketing_unset"])
+        own_enable = h.tap(copy["marketing_enable"])
+        other_disable = h.tap(copy["marketing_disable"], actor=other)
+        edits = len(h.transport.edits)
+        for invalid in (
+            own_enable.model_copy(update={"from_user": other}),
+            own_enable.model_copy(update={"message": h.current(other.id), "from_user": other}),
+            own_enable.model_copy(update={"message": message(99)}),
+        ):
+            await h.feed(invalid)
+            assert h.transport.answers[-1].text == copy["stale"]
+        assert len(h.transport.edits) == edits
+        await h.press(copy["back"])
+        await h.feed(own_enable)
+        assert h.transport.answers[-1].text == copy["stale"]
+        await h.press(copy["notifications"])
+        assert h.text().endswith(copy["marketing_unset"])
+        await h.press(copy["marketing_enable"])
+        assert h.text().endswith(copy["marketing_opted_in"])
+        assert h.text(other.id).endswith(copy["marketing_unset"])
+        await h.feed(other_disable)
+        assert h.text(other.id).endswith(copy["marketing_opted_out"])
+        membership.state = Membership.NOT_MEMBER
+        await h.start()
+        await open_notifications(h)
+        assert h.text().endswith(copy["marketing_opted_in"])
+        assert membership.reads == [OWNER, OWNER, other.id]
+
+    asyncio.run(scenario())
+
+
+def test_concurrent_notification_choices_from_one_keyboard_commit_at_most_once() -> None:
+    async def scenario() -> None:
+        h = Harness()
+        copy = COPY["ru"]
+        await h.start()
+        await open_notifications(h)
+        options = [h.tap(copy[key]) for key in ("marketing_enable", "marketing_disable")]
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def pause_first_edit(request: EditMessageText) -> None:
+            if (request.text or "").endswith(copy["marketing_updating"]):
+                entered.set()
+                await release.wait()
+
+        before = len(h.transport.edits)
+        h.transport.before_edit = pause_first_edit
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(h.feed(options[0]))
+            await entered.wait()
+            tasks.create_task(h.feed(options[1]))
+            await asyncio.sleep(0)
+            release.set()
+        assert len(h.transport.edits) == before + 2
+        assert h.transport.answers[-1].text == copy["stale"]
+        assert h.text().endswith(copy["marketing_opted_in"])
+        await h.press(copy["marketing_enable"])
+        assert len(h.transport.edits) == before + 3
+        assert h.text().endswith(copy["marketing_opted_in"])
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+@pytest.mark.parametrize("phase", ["updating", "opted_out"])
+def test_lost_notification_edit_response_preserves_only_committed_choice(phase: str) -> None:
+    async def scenario() -> None:
+        h = Harness()
+        copy = COPY["ru"]
+        await h.start()
+        await open_notifications(h)
+        await h.press(copy["marketing_enable"])
+        action = h.tap(copy["marketing_disable"])
+        before = len(h.transport.edits)
+
+        async def lose_response(request: EditMessageText) -> None:
+            if (request.text or "").endswith(copy[f"marketing_{phase}"]):
+                raise TelegramNetworkError(request, "synthetic lost edit response")
+
+        h.transport.after_edit = lose_response
+        await h.feed(action)
+        assert h.text().endswith(copy[f"marketing_{phase}"])
+        if phase == "updating":
+            assert h.labels() == [[copy["back"]]]
+        edits = len(h.transport.edits)
+        for stale_action in (action, h.tap(copy["back"])):
+            await h.feed(stale_action)
+            assert h.transport.answers[-1].text == copy["stale"]
+        assert len(h.transport.edits) == edits == before + (1 if phase == "updating" else 2)
+        h.transport.after_edit = None
+        await h.start()
+        await open_notifications(h)
+        expected = "marketing_opted_in" if phase == "updating" else "marketing_opted_out"
+        assert h.text().endswith(copy[expected])
+        assert len(h.transport.sends) == 1 and not h.transport.lookups
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("phase", ["updating", "opted_out"])
+def test_cancelled_notification_edit_shares_handler_slots_and_ignores_late_result(
+    phase: str,
+) -> None:
+    async def scenario() -> None:
+        h = Harness(max_handlers=1)
+        other = user(OWNER + 1)
+        copy = COPY["ru"]
+        await h.start()
+        await open_notifications(h)
+        await h.press(copy["marketing_enable"])
+        action = h.tap(copy["marketing_disable"])
+        paused = PausedAttempt()
+
+        async def pause_response(request: EditMessageText) -> None:
+            if (request.text or "").endswith(copy[f"marketing_{phase}"]):
+                await paused(request)
+
+        h.transport.after_edit = pause_response
+        async with asyncio.TaskGroup() as tasks:
+            change = tasks.create_task(h.feed(action))
+            await paused.entered.wait()
+            try:
+                assert h.text().endswith(copy[f"marketing_{phase}"])
+                edits = len(h.transport.edits)
+                await h.start(other)
+                await h.feed(action)
+                assert len(h.transport.sends) == 1 and len(h.transport.edits) == edits
+                change.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await change
+                await paused.cancelled.wait()
+                await h.start()
+                await h.feed(h.tap(copy["back"]))
+                assert h.transport.answers[-1].text == copy["stale"]
+                assert len(h.transport.sends) == 1 and len(h.transport.edits) == edits
+            finally:
+                paused.release.set()
+        await paused.finished.wait()
+        await h.start()
+        await open_notifications(h)
+        expected = "marketing_opted_in" if phase == "updating" else "marketing_opted_out"
+        assert h.text().endswith(copy[expected])
+        await h.start(other)
+        await open_notifications(h, actor=other)
+        assert h.text(other.id).endswith(copy["marketing_unset"])
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+@pytest.mark.parametrize("phase", ["updating", "opted_out"])
+def test_notification_edit_cooldown_preserves_state_and_navigation(
+    phase: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 0
+    monkeypatch.setattr(delivery, "monotonic_ns", lambda: now)
+
+    async def scenario() -> None:
+        nonlocal now
+        h = Harness()
+        copy = COPY["ru"]
+        await h.start()
+        await open_notifications(h)
+        await h.press(copy["marketing_enable"])
+        action = h.tap(copy["marketing_disable"])
+
+        async def limit_edit(request: EditMessageText) -> None:
+            if (request.text or "").endswith(copy[f"marketing_{phase}"]):
+                raise TelegramRetryAfter(request, "synthetic rate limit", retry_after=3)
+
+        h.transport.before_edit = limit_edit
+        await h.feed(action)
+        h.transport.before_edit = None
+        visible = "marketing_opted_in" if phase == "updating" else "marketing_updating"
+        assert h.text().endswith(copy[visible])
+        edits = len(h.transport.edits)
+        now = 2_999_999_999
+        await h.feed(action)
+        await h.press(copy["back"])
+        await h.start()
+        assert len(h.transport.edits) == edits and h.text().endswith(copy[visible])
+        now = 3_000_000_000
+        await h.press(copy["back"])
+        assert copy["profile_text"] in h.text()
+        await h.press(copy["notifications"])
+        expected = "marketing_opted_in" if phase == "updating" else "marketing_opted_out"
+        assert h.text().endswith(copy[expected])
+        assert len(h.transport.sends) == 1 and not h.transport.lookups
+
+    asyncio.run(scenario())
