@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { languages, translate, formatMoney, formatNumber } from './locale.mjs';
+import { helpTopics, languages, translate, formatMoney, formatNumber } from './locale.mjs';
 import { demo } from './demo.mjs';
 import { artifactDirectory, launchPinnedBrowser, report, verifyCiHead } from './browser-tools.mjs';
 import { measureArtContrast } from './contrast-check.mjs';
@@ -297,6 +297,91 @@ async function noOverflow(page, label) {
   assert.equal(sizes.clippedHeroCopy, false, label);
   assert.equal(await page.getByRole('tab').count(), 5);
   assert.equal(await page.getByRole('tabpanel').count(), 1);
+}
+
+async function checkHelpKeyboard(page) {
+  await activate(page, 'help');
+  const entries = page.locator('.miniapp-faq > details');
+  const stored = () => page.evaluate(() => ({
+    local: Object.entries(localStorage), session: Object.entries(sessionStorage), cookies: document.cookie,
+  }));
+  const context = page.context();
+  for (const language of Object.keys(languages)) {
+    await page.locator('#top-language').selectOption(language);
+    await page.waitForFunction(() => [...document.images].every(image => image.complete));
+    assert.equal(await entries.count(), helpTopics.length);
+    assert.equal(await page.locator('main .page-heading p').textContent(), msg(language, 'helpDescription'));
+    assert.equal(await page.locator('main :is(a, form, input, button, textarea, [data-widget], [data-action])').count(), 0);
+    assert.equal(await page.locator('#data-announcement').textContent(), '');
+    const before = await stored();
+    const cookies = await context.cookies();
+    const url = page.url();
+    const requests = [];
+    const recordRequest = request => requests.push(request.url());
+    context.on('request', recordRequest);
+    try {
+      await page.locator('#top-theme').focus();
+      for (const [index, topic] of helpTopics.entries()) {
+        const entry = entries.nth(index);
+        const question = entry.locator('summary');
+        const answer = entry.locator('p');
+        const checkFocus = async () => {
+          assert.ok(await question.evaluate(node => node === document.activeElement), `${language}/${topic}`);
+        };
+        assert.equal(await question.textContent(), msg(language, 'faq' + topic));
+        assert.equal(await answer.isVisible(), false);
+        await page.keyboard.press('Tab');
+        await checkFocus();
+        assert.equal(await question.evaluate(node => getComputedStyle(node).outlineStyle), 'solid');
+        await page.keyboard.press(index % 2 ? 'Space' : 'Enter');
+        await checkFocus();
+        assert.ok(await answer.isVisible());
+        assert.equal(await answer.textContent(), msg(language, 'answer' + topic));
+        await page.keyboard.press(index % 2 ? 'Enter' : 'Space');
+        await checkFocus();
+        assert.equal(await answer.isVisible(), false);
+      }
+      assert.equal(await page.locator('.miniapp-faq details[open]').count(), 0);
+      assert.deepEqual(await stored(), before);
+      assert.deepEqual(await context.cookies(), cookies);
+      assert.deepEqual(requests, []);
+      assert.equal(page.url(), url);
+      assert.equal(await page.locator('#data-announcement').textContent(), '');
+    } finally {
+      context.off('request', recordRequest);
+    }
+  }
+  await entries.last().locator('summary').click();
+  assert.equal(await page.locator('.miniapp-faq details[open]').count(), 1);
+  await activate(page, 'home');
+  assert.equal(await page.locator('.miniapp-faq').count(), 0);
+  await page.goBack();
+  await page.locator('main[data-screen="help"]').waitFor();
+  assert.equal(await entries.count(), helpTopics.length);
+  assert.equal(await page.locator('.miniapp-faq details[open]').count(), 0);
+}
+
+async function inspectExpandedHelp(page, language, label) {
+  const entries = page.locator('.miniapp-faq > details');
+  assert.equal(await page.locator('#faq-title').textContent(), msg(language, 'faq'), label);
+  assert.equal(await page.locator('main .page-heading p').textContent(), msg(language, 'helpDescription'), label);
+  assert.equal(await page.locator('html').getAttribute('dir'), language === 'ar' ? 'rtl' : 'ltr', label);
+  assert.equal(await page.locator('html').getAttribute('data-motion'), 'off', label);
+  assert.equal(await entries.count(), helpTopics.length, label);
+  await entries.evaluateAll(items => items.forEach(item => { item.open = true; }));
+  for (const [index, topic] of helpTopics.entries()) {
+    const entry = entries.nth(index);
+    const summary = entry.locator('summary');
+    const answer = entry.locator('p');
+    assert.equal(await summary.textContent(), msg(language, 'faq' + topic), label);
+    assert.equal(await answer.textContent(), msg(language, 'answer' + topic), label);
+    assert.ok(await answer.isVisible(), label);
+    assert.ok(await entry.evaluate(node =>
+      [...node.querySelectorAll('summary, summary > span, p')].every(part =>
+        part.scrollWidth <= part.clientWidth + 1)
+      && node.querySelector('summary').getBoundingClientRect().height >= 44), label);
+  }
+  await noOverflow(page, label);
 }
 
 async function screenshot(page, name) {
@@ -737,11 +822,17 @@ try {
   await checkNotificationChoices(notificationPage);
   await notificationPage.context().close();
 
+  const helpPage = await pageAt({ locale: 'ru-RU', viewport: wide, reducedMotion: 'reduce' });
+  await checkHelpKeyboard(helpPage);
+  await helpPage.context().close();
+
   let layouts = 0;
   let subscriptionLayouts = 0;
   let referralLayouts = 0;
   let notificationLayouts = 0;
   let notificationAutoLayouts = 0;
+  let helpLayouts = 0;
+  let helpAutoLayouts = 0;
   let accessibilityScans = 0;
   const incompleteRules = new Set();
   async function scan(matrix, label) {
@@ -789,6 +880,16 @@ try {
             notificationLayouts++;
           }
           if (scanAccessibility) await scan(matrix, label);
+          if (tab === 'help') {
+            await inspectExpandedHelp(matrix, language, label);
+            helpLayouts++;
+            if (scanAccessibility) await scan(matrix, label + ' / expanded FAQ');
+            if (scanAccessibility && language === 'ar' && theme === 'light' && process.env.CAPTURE) {
+              await matrix.getByText(msg(language, 'faqRefunds'), { exact: true }).evaluate(node =>
+                node.scrollIntoView({ block: 'start' }));
+              await screenshot(matrix, 'help-ar-light-refunds-privacy');
+            }
+          }
         }
       }
       await matrix.locator('#top-theme').selectOption('auto');
@@ -800,6 +901,12 @@ try {
       await assertNotificationLayout(matrix, language, label);
       notificationAutoLayouts++;
       if (scanAccessibility) await scan(matrix, label);
+      await activate(matrix, 'help');
+      const helpLabel = label.replace('/ profile /', '/ help /');
+      assert.equal(await matrix.locator('html').getAttribute('data-theme'), 'light', helpLabel);
+      await inspectExpandedHelp(matrix, language, helpLabel);
+      helpAutoLayouts++;
+      if (scanAccessibility) await scan(matrix, helpLabel + ' / expanded FAQ');
     }
     await matrix.context().close();
   }
@@ -810,18 +917,21 @@ try {
   assert.equal(referralLayouts, 24);
   assert.equal(notificationLayouts, 24);
   assert.equal(notificationAutoLayouts, 12);
-  assert.equal(accessibilityScans, 57);
+  assert.equal(helpLayouts, 24);
+  assert.equal(helpAutoLayouts, 12);
+  assert.equal(accessibilityScans, 66);
   const artworkContrast = await measureArtContrast(browser, base);
   assert.deepEqual(issues, []);
   await report('chromium.json', {
     commit,
     browser: browser.version(),
     node: process.version,
-    layouts, subscriptionLayouts, referralLayouts, notificationLayouts, notificationAutoLayouts,
+    layouts, subscriptionLayouts, referralLayouts, notificationLayouts, notificationAutoLayouts, helpLayouts, helpAutoLayouts,
     darkContrast, lightContrast, artworkContrast,
     accessibility: { scans: accessibilityScans, violations: 0, manualReview: [...incompleteRules].sort() },
     functionality: 'PASS: supplied subscription, traffic, devices and payment states, device button selection and focus, configurable quotes and stale quote rejection, developer-only scenarios, zero versus unknown, retry, routes and Back, keyboard and skip link, dialog focus and device lifecycle, promo/Pulse, invitation link, native-share mock, and clipboard/manual fallbacks, FAQ, saved settings, RTL, Auto, worker and fallback frames and reduced motion; simulated visibility/battery and offscreen pause',
     notifications: 'PASS: explicit keyboard choices, focus, no requests or storage changes on selection, navigation and locale/theme retention, reload reset, unaffected offers and subscription controls',
+    help: 'PASS: six localized native disclosures, keyboard and focus, tab navigation and Back, expanded reflow, no requests or storage changes on open or close',
   });
 } finally {
   await browser.close();

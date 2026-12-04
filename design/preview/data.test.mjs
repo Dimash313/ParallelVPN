@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { createFixtureSource, createResourceReader, deviceOptions, lifecycle, subscriptionTerms } from './data.mjs';
 import { createDemoNotificationPreference } from './demo.mjs';
-import { formatDate, formatMoney, formatNumber, languages, messageKeys, translate } from './locale.mjs';
+import { formatDate, formatMoney, formatNumber, helpTopics, languages, messageKeys, translate } from './locale.mjs';
 import { createRecords } from './records.mjs';
 
 const selection = { days: 30, devices: 1 };
@@ -39,6 +39,28 @@ function records(language) {
     (amount, currency) => formatMoney(language, amount, currency),
   );
 }
+
+test('Mini App Help exposes the closed topic list with complete localized pairs', () => {
+  assert.ok(Object.isFrozen(helpTopics));
+  assert.deepEqual(helpTopics, ['Sub', 'Device', 'Traffic', 'Network', 'Refunds', 'Privacy']);
+  for (const language of Object.keys(languages)) {
+    const keys = messageKeys(language);
+    const pairs = helpTopics.flatMap(topic => ['faq' + topic, 'answer' + topic]);
+    assert.deepEqual(keys.filter(key => /^(faq|answer)[A-Z]/.test(key)), pairs.toSorted(), language);
+    assert.equal(new Set(helpTopics.map(topic => translate(language, 'faq' + topic))).size, helpTopics.length);
+  }
+});
+
+test('Mini App Help copy is plain text without submission or contact destinations', () => {
+  const keys = ['helpDescription', ...helpTopics.flatMap(topic => ['faq' + topic, 'answer' + topic])];
+  for (const language of Object.keys(languages)) {
+    for (const key of keys) {
+      const message = translate(language, key);
+      assert.ok(message.trim(), `${language}/${key}`);
+      assert.doesNotMatch(message, /[<>{}]|(?:https?:\/\/|tg:\/\/|mailto:|tel:|www\.)/i, `${language}/${key}`);
+    }
+  }
+});
 
 test('marketing starts unset and accepts explicit choices in either direction', () => {
   const preference = createDemoNotificationPreference();

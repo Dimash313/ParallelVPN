@@ -11,6 +11,8 @@
 .route-links a, .hero-actions > a { display: inline-flex; align-items: center; min-block-size: 44px; }
 .metric > .text-link { display: inline-flex; align-items: center; min-block-size: 44px; margin-block-start: .15rem; }
 .route-back { display: inline-flex; align-items: center; min-block-size: 44px; margin-block-end: .35rem; }
+.miniapp-faq :is(summary > span, details > p) { overflow-wrap: anywhere; }
+.miniapp-faq summary > .icon { flex: none; }
 .data-message { display: grid; gap: .55rem; justify-items: start; margin-block-start: .65rem; }
 .data-message p, .record-facts dt, .payment-value span { color: var(--muted); }
 .data-message .button { margin: 0; }
