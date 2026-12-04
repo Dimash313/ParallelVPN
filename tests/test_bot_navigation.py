@@ -4244,3 +4244,324 @@ def test_idle_reclamation_keeps_confirmed_home_until_cooldown_expires(
         assert not h.transport.lookups
 
     asyncio.run(scenario())
+
+
+HELP_TOPIC_KEYS = (
+    "help_subscription",
+    "help_usage",
+    "help_connection",
+    "help_refunds",
+    "help_privacy",
+)
+
+
+def assert_help_keyboard(h: Harness, labels: list[str]) -> None:
+    markup = h.current().reply_markup
+    assert markup is not None
+    assert h.labels() == [[label] for label in labels]
+    for row in markup.inline_keyboard:
+        assert set(row[0].model_dump(exclude_none=True)) == {"text", "callback_data"}
+
+
+@pytest.mark.parametrize(
+    ("language", "heading", "privacy_label"),
+    [
+        ("ru", "Помощь", "Приватность и удаление аккаунта"),
+        ("en", "Help", "Privacy and account deletion"),
+        ("ar", "المساعدة", "الخصوصية وحذف الحساب"),
+    ],
+)
+def test_structured_help_localizes_every_topic_without_reading_fixtures(
+    language: str, heading: str, privacy_label: str
+) -> None:
+    async def scenario() -> None:
+        reads = {
+            name: AsyncMock(name=name)
+            for name in (
+                "read_quote",
+                "read_membership",
+                "read_subscription",
+                "read_devices",
+                "read_payment_history",
+                "read_trial",
+            )
+        }
+        source = Mock(**reads)
+        h = Harness(
+            source,
+            membership=source,
+            subscription=source,
+            devices=source,
+            payments=source,
+            trial=source,
+        )
+        await subscription_menu(h, language)
+        copy = COPY[language]
+        original = h.current().message_id
+        edits = len(h.transport.edits)
+        answers = len(h.transport.answers)
+        menu_labels = [*(copy[key] for key in HELP_TOPIC_KEYS), copy["back"]]
+        menu_text = [copy["demo"], heading, copy["help_text"], copy["support_requests"]]
+
+        await h.press(heading)
+        assert h.text().split("\n\n") == menu_text
+        assert menu_labels[-2] == privacy_label
+        assert_help_keyboard(h, menu_labels)
+        for key in HELP_TOPIC_KEYS:
+            await h.press(copy[key])
+            assert h.text().split("\n\n") == [copy["demo"], heading, copy[key], copy[f"{key}_text"]]
+            assert_help_keyboard(h, [copy["back"]])
+            await h.press(copy["back"])
+            assert h.text().split("\n\n") == menu_text
+            assert_help_keyboard(h, menu_labels)
+
+        await h.press(copy["back"])
+        assert h.text().split("\n\n") == [copy["demo"], copy["home"]]
+        assert h.current().message_id == original
+        assert len(h.transport.edits) == edits + 12
+        assert len(h.transport.answers) == answers + 12
+        assert all(edit.message_id == original for edit in h.transport.edits[edits:])
+        assert all(answer.text is None for answer in h.transport.answers[answers:])
+        assert len(h.transport.sends) == 1 and not h.transport.lookups
+        for read in reads.values():
+            read.assert_not_called()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("paused", [False, True], ids=["membership", "paused"])
+def test_structured_help_keeps_pre_admission_back_path_and_requires_explicit_check(
+    paused: bool,
+) -> None:
+    async def scenario() -> None:
+        membership = MutableMembership(Membership.NOT_MEMBER)
+        h = Harness(onboarding=ChannelOnboarding(enabled=True), membership=membership)
+        copy = COPY["ru"]
+        await h.start()
+        origin = h.current().message_id
+        if paused:
+            await h.press(copy["back"])
+        origin_labels = h.labels()
+        membership.state = Membership.MEMBER
+
+        await h.press(copy["help"])
+        assert h.text().split("\n\n") == [
+            copy["demo"],
+            copy["help"],
+            copy["membership_help"],
+            copy["support_requests"],
+        ]
+        menu_labels = [*(copy[key] for key in HELP_TOPIC_KEYS), copy["back"]]
+        for key in HELP_TOPIC_KEYS:
+            assert_help_keyboard(h, menu_labels)
+            await h.press(copy[key])
+            assert_help_keyboard(h, [copy["back"]])
+            await h.press(copy["back"])
+        assert_help_keyboard(h, menu_labels)
+        await h.press(copy["back"])
+        assert h.labels() == origin_labels
+        assert copy["home"] not in h.text()
+        assert membership.reads == [OWNER]
+        state = "membership_pause" if paused else "membership_unknown"
+        assert copy[state] in h.text()
+
+        # Help exits still require the normal explicit verification to reach home.
+        await h.press(copy["membership_resume" if paused else "membership_check"])
+        assert membership.reads == [OWNER, OWNER]
+        assert h.text().split("\n\n") == [copy["demo"], copy["home"]]
+        assert len(h.transport.sends) == 1 and h.current().message_id == origin
+        assert not h.transport.lookups
+
+    asyncio.run(scenario())
+
+
+def test_structured_help_ignores_late_membership_confirmation() -> None:
+    async def scenario() -> None:
+        blocked = PausedAttempt()
+
+        class DelayedMembership:
+            async def read_membership(self, user_id: int, /) -> Membership:
+                await blocked(user_id)
+                return Membership.MEMBER
+
+        h = Harness(onboarding=ChannelOnboarding(enabled=True), membership=DelayedMembership())
+        copy = COPY["ru"]
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(h.start())
+            await blocked.entered.wait()
+            try:
+                await h.press(copy["help"])
+                await blocked.cancelled.wait()
+                await h.press(copy["help_privacy"])
+                topic = h.current()
+            finally:
+                blocked.release.set()
+        await blocked.finished.wait()
+
+        assert h.current() is topic and copy["help_privacy_text"] in h.text()
+        await h.press(copy["back"])
+        await h.press(copy["back"])
+        assert copy["membership_unknown"] in h.text()
+        assert copy["home"] not in h.text()
+        assert len(h.transport.sends) == 1 and len(h.transport.edits) == 4
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+def test_structured_help_rejects_stale_foreign_and_forged_topic_callbacks() -> None:
+    async def scenario() -> None:
+        h = Harness(max_sessions=2)
+        copy = COPY["ru"]
+        other = user(OWNER + 1)
+        await h.start()
+        await h.start(other)
+        await h.press(copy["help"])
+        await h.feed(h.tap(copy["help"], actor=other))
+        old_topic = h.tap(copy["help_subscription"])
+        await h.press(copy["help_privacy"])
+        old_back = h.tap(copy["back"])
+        await h.press(copy["back"])
+        current, foreign = h.current(), h.current(other.id)
+        edits = len(h.transport.edits)
+        topic = h.tap(copy["help_usage"])
+
+        for callback in (
+            old_topic,
+            old_back,
+            topic.model_copy(update={"from_user": other}),
+            topic.model_copy(update={"from_user": other, "message": foreign}),
+            topic.model_copy(update={"message": foreign}),
+            topic.model_copy(update={"data": "pv:unknown-help-topic"}),
+        ):
+            await h.feed(callback)
+            assert h.transport.answers[-1].text == copy["stale"]
+            assert h.current() is current and h.current(other.id) is foreign
+            assert len(h.transport.edits) == edits
+
+        await h.feed(topic)
+        assert copy["help_usage_text"] in h.text()
+        assert h.current(other.id) is foreign
+        assert len(h.transport.sends) == 2 and not h.transport.lookups
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("transition", ["open_menu", "open_topic", "return_to_menu"])
+def test_structured_help_recovers_from_unconfirmed_edit(transition: str) -> None:
+    async def lose_response(request: EditMessageText) -> None:
+        raise TelegramNetworkError(request, "synthetic response lost after applying edit")
+
+    async def scenario() -> None:
+        h = Harness()
+        copy = COPY["ru"]
+        await h.start()
+        original = h.current().message_id
+        if transition != "open_menu":
+            await h.press(copy["help"])
+        if transition == "return_to_menu":
+            await h.press(copy["help_privacy"])
+        action_keys = {"open_menu": "help", "open_topic": "help_privacy", "return_to_menu": "back"}
+        old = h.tap(copy[action_keys[transition]])
+
+        h.transport.after_edit = lose_response
+        await h.feed(old)
+        current = h.current()
+        applied = h.tap(copy["back" if transition == "open_topic" else "help_refunds"])
+        edits = len(h.transport.edits)
+        for action in (old, applied):
+            await h.feed(action)
+            assert h.transport.answers[-1].text == copy["stale"]
+            assert h.current() is current and len(h.transport.edits) == edits
+
+        h.transport.after_edit = None
+        await h.start()
+        assert h.text().split("\n\n") == [copy["demo"], copy["home"]]
+        assert h.current().message_id == original and len(h.transport.edits) == edits + 1
+        await h.feed(applied)
+        assert h.transport.answers[-1].text == copy["stale"]
+        await h.press(copy["help"])
+        await h.press(copy["help_refunds"])
+        assert copy["help_refunds_text"] in h.text()
+        assert len(h.transport.sends) == 1 and not h.transport.lookups
+
+    asyncio.run(scenario())
+
+
+def test_structured_help_concurrent_topics_use_only_the_current_keyboard() -> None:
+    async def scenario() -> None:
+        h = Harness()
+        copy = COPY["ru"]
+        await h.start()
+        await h.press(copy["help"])
+        subscription = h.tap(copy["help_subscription"])
+        refunds = h.tap(copy["help_refunds"])
+        blocked = PausedAttempt()
+        h.transport.after_edit = blocked
+        edits = len(h.transport.edits)
+        answers = len(h.transport.answers)
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(h.feed(subscription))
+            await blocked.entered.wait()
+            try:
+                tasks.create_task(h.feed(refunds))
+            finally:
+                blocked.release.set()
+        assert copy["help_subscription_text"] in h.text()
+        assert len(h.transport.edits) == edits + 1
+        assert [a.text for a in h.transport.answers[answers:]] == [None, copy["stale"]]
+        assert len(h.transport.sends) == 1 and not h.transport.lookups
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+@pytest.mark.parametrize("idle_timeout", [None, 5.0], ids=["retained", "opt_in"])
+def test_structured_help_respects_session_capacity(idle_timeout: float | None) -> None:
+    async def scenario() -> None:
+        clock = IdleClock()
+        h = Harness(max_sessions=1, idle_timeout=idle_timeout, idle_clock=clock)
+        copy = COPY["ru"]
+        await h.start()
+        await h.press(copy["help"])
+        await h.press(copy["help_privacy"])
+        topic = h.current()
+        other = user(OWNER + 1)
+
+        clock.now = 5.0
+        await h.start(other)
+        assert len(h.transport.sends) == 1 and h.current() is topic
+        await h.press(copy["back"])
+        await h.press(copy["back"])
+        assert h.text().split("\n\n") == [copy["demo"], copy["home"]]
+
+        clock.now = 10.0
+        await h.start(other)
+        assert len(h.transport.sends) == (1 if idle_timeout is None else 2)
+        assert len(h.transport.edits) == 4 and not h.transport.lookups
+
+    asyncio.run(scenario())
+
+
+def test_structured_help_repeated_start_keeps_language_and_marketing_preference() -> None:
+    async def scenario() -> None:
+        h = Harness()
+        await h.start_english()
+        copy = COPY["en"]
+        original = h.current().message_id
+        await open_notifications(h, "en")
+        await h.press(copy["marketing_disable"])
+        await h.press(copy["back"])
+        await h.press(copy["back"])
+        await h.press(copy["help"])
+        await h.press(copy["help_privacy"])
+        old_back = h.tap(copy["back"])
+        await h.start(user(language="ar"))
+
+        assert h.text().split("\n\n") == [copy["demo"], copy["home"]]
+        await h.feed(old_back)
+        assert h.transport.answers[-1].text == copy["stale"]
+        await open_notifications(h, "en")
+        assert h.text().endswith(copy["marketing_opted_out"])
+        assert h.current().message_id == original and len(h.transport.sends) == 1
+        assert not h.transport.lookups
+
+    asyncio.run(scenario())

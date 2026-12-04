@@ -231,6 +231,24 @@ recovers. `/start` uses the normal edit-first recovery for an uncertain frame.
 An already selected choice needs only a refresh. Foreign, stale or unconfirmed
 keyboards cannot change the setting.
 
+## Offline help
+
+**Help** offers five read-only topics in Russian, English and Arabic.
+They explain subscription and renewal status, device registrations and
+traffic measurements, connection availability, cancellation and refunds,
+and privacy and account deletion. Help describes the difference between
+stale, unknown and confirmed data. The support and privacy request channel
+is unavailable in this preview. Help contains no contact links, forms or
+live connection instructions.
+
+**Back** returns from a topic to the help list, then to the screen that
+opened it. Before channel admission this means either the membership screen
+or paused onboarding. Returning from Help does not run a membership lookup.
+An explicit membership check or a new `/start` retains its normal behavior.
+Help uses the current confirmed keyboard and edit-first navigation, with
+no fixture reads or support requests.
+[Assignment](https://github.com/Dimash313/ParallelVPN/issues/145)
+
 ## Official-channel onboarding fixture
 
 The requirement is disabled by default. An offline harness enables it by
@@ -247,8 +265,8 @@ message. Help remains available, and Back pauses onboarding until the user
 resumes or sends `/start` again.
 
 IDs in `ChannelOnboarding.existing_customers` retain the full navigation,
-including subscription management and Help for cancellation and refund
-requests, without a membership lookup. A verified member can return to the
+including subscription management and Help with cancellation and refund
+information, without a membership lookup. A verified member can return to the
 main menu in the same in-memory session without another lookup. Rechecks
 across sessions and after a restart remain a policy decision.
 
