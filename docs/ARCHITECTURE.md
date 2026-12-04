@@ -5,6 +5,8 @@ Proposed modular monolith: Python/FastAPI core, aiogram Telegram adapter, Postgr
 
 All customer surfaces communicate with the same authenticated Core API. The admin UI is a client of the API, not a database or network-management peer. A worker performs durable asynchronous reconciliation and notifications. The VPN provider adapter isolates provider API and normalized account/device/quota states. Remnawave/Xray are candidate maintained components subject to documentation, compatibility and license review. Network routing and production deployment are separate decisions; availability is not guaranteed.
 
+The [Parallel Core strategy](PARALLEL-CORE.md#architecture-and-ownership) names the existing business authority Business Core and records a future Network Core boundary, including Control Plane and Data Plane responsibilities. The modular monolith, provider adapter and current contracts govern affected work. The strategy records logical ownership and leaves implementation and provider approval to separate decisions.
+
 ## Planned repository layout
 - apps/bot, apps/mini-app, apps/website, apps/cabinet, apps/connect, apps/admin
 - services/api, services/worker
