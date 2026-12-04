@@ -31,6 +31,11 @@ retain language, theme and motion in browser storage. The **Data example**
 selector shows standard, zero, unknown and stale fixture states. Switching
 examples does not edit the account or create a transaction.
 
+The site and cabinet share six support topics for plans, access, sample
+data, traffic and devices, refunds, and privacy and deletion requests.
+The topics open and close in place. The support, refund and privacy request
+channel is unconfigured. The connection page links to support on the site.
+
 **Cabinet → Settings → Notifications** uses the Mini App's demo preference
 model and localized labels. Necessary service and security notices are
 explained separately. Optional marketing begins off with no choice recorded.
@@ -66,8 +71,11 @@ Notification checks cover native keyboard selection and focus, both choices,
 200% text at 320 px, retention and reload reset, and unchanged records,
 storage and requests on selection. The connection page checks also cover
 platform selection, keyboard navigation, localized status and the absence
-of external requests. Chromium screenshots use reduced motion for
-reproducible frames.
+of external requests. The expanded support matrix on the site and cabinet
+covers RU/EN/AR, Dark/Light/Auto, Tab, Enter and Space, visible focus, and
+200% text at 320 px. It checks that toggling topics leaves the URL, storage,
+requests, records, builder and notification choices unchanged. Chromium
+screenshots use reduced motion for reproducible frames.
 
 - [Public site · RU / Dark](evidence/site-ru-dark.png)
 - [Subscription builder · EN / Dark](evidence/builder-en-dark.png)

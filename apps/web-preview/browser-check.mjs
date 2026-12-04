@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { resolve } from 'node:path';
 import { launchPinnedBrowser, verifyCiHead } from '../../design/preview/browser-tools.mjs';
 import { translate } from '../../design/preview/locale.mjs';
-import { copy } from './copy.mjs';
+import { copy, supportTopics } from './copy.mjs';
 import { startWebPreview } from './serve.mjs';
 
 const require = createRequire(new URL('../../design/preview/browser-tools.mjs', import.meta.url));
@@ -24,7 +24,11 @@ let layouts = 0;
 let scans = 0;
 let notificationLayouts = 0;
 let notificationReflows = 0;
+let supportLayouts = 0;
+let supportReflows = 0;
+let supportScans = 0;
 const manualReview = new Set();
+const supportManualReview = new Set();
 
 async function inspectNotifications(page, language, status = 'marketingUnset') {
   const msg = key => translate(language, key);
@@ -83,6 +87,101 @@ async function verifyLocalChoices(page) {
   }
 }
 
+async function inspectAxe(page, label, review) {
+  const { violations, incomplete } = await page.evaluate(async () => {
+    const result = await window.axe.run({
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+    });
+    return {
+      violations: result.violations.map(rule => [rule.id, rule.nodes.map(node => node.target)]),
+      incomplete: result.incomplete.map(rule => rule.id),
+    };
+  });
+  assert.deepEqual(violations, [], label);
+  incomplete.forEach(rule => review.add(rule));
+}
+
+async function supportState(page) {
+  return page.evaluate(() => ({
+    url: location.href, historyLength: history.length, historyState: history.state,
+    local: Object.entries(localStorage), session: Object.entries(sessionStorage), cookies: document.cookie,
+    writes: window.supportStorageWrites,
+    records: [...document.querySelectorAll('[data-record]')].map(record => record.outerHTML),
+    controls: [...document.querySelectorAll('#builder input, #settings input, #settings select')]
+      .map(control => [control.name, control.id, control.value, control.checked]),
+    marketing: document.querySelector('#marketing-status')?.textContent,
+  }));
+}
+
+async function verifySupport(page, language, label) {
+  const messages = copy[language];
+  const section = page.getByRole('region', { name: messages.support, exact: true });
+  const topics = section.locator('details');
+  const open = section.locator('details[open]');
+  assert.equal(await section.getAttribute('id'), 'support', label);
+  assert.ok(await section.getByText(messages.supportText, { exact: true }).isVisible(), label);
+  assert.equal(await topics.count(), supportTopics.length, label);
+  assert.equal(await open.count(), 0, label);
+  assert.equal(await section.locator('a, form, button, input, select, textarea, [tabindex], [contenteditable]').count(), 0, label);
+
+  const context = page.context();
+  const before = await supportState(page);
+  const cookies = await context.cookies();
+  const requests = [];
+  const recordRequest = request => requests.push(request.url());
+  context.on('request', recordRequest);
+  const recordChanges = await page.evaluateHandle(() => {
+    const state = { count: 0, observer: new MutationObserver(records => { state.count += records.length; }) };
+    for (const node of document.querySelectorAll('[data-record], #settings, #builder')) {
+      state.observer.observe(node, { attributes: true, childList: true, characterData: true, subtree: true });
+    }
+    return state;
+  });
+  try {
+    await topics.first().locator('summary').focus();
+    await page.keyboard.press('Shift+Tab');
+    for (const [index, topic] of supportTopics.entries()) {
+      const details = topics.nth(index);
+      const summary = details.locator(':scope > summary');
+      const answer = details.locator(':scope > p');
+      assert.equal((await summary.textContent()).trim(), messages[`question${topic}`], label);
+      assert.equal(await answer.textContent(), messages[`answer${topic}`], label);
+      assert.equal(await answer.locator('*').count(), 0, label);
+      assert.equal(await answer.isVisible(), false, label);
+      await page.keyboard.press('Tab');
+      assert.ok(await summary.evaluate(node => {
+        const style = getComputedStyle(node);
+        return node === document.activeElement && node.matches(':focus-visible') &&
+          style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) > 0;
+      }), `${label} ${topic} keyboard focus`);
+      await page.keyboard.press(index % 2 ? 'Space' : 'Enter');
+      assert.equal(await details.getAttribute('open'), '', label);
+      assert.ok(await answer.isVisible(), label);
+    }
+    assert.equal(await open.count(), supportTopics.length, label);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), label);
+    assert.ok(await section.locator('summary, details > p').evaluateAll(elements =>
+      elements.every(node => node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().width > 0)), label);
+    assert.deepEqual(await supportState(page), before, label);
+    for (let index = supportTopics.length - 1; index >= 0; index--) {
+      const details = topics.nth(index);
+      assert.ok(await details.locator('summary').evaluate(node => node === document.activeElement), label);
+      await page.keyboard.press(index % 2 ? 'Enter' : 'Space');
+      assert.equal(await details.getAttribute('open'), null, label);
+      assert.equal(await details.locator('p').isVisible(), false, label);
+      if (index) await page.keyboard.press('Shift+Tab');
+    }
+    assert.deepEqual(await supportState(page), before, label);
+    assert.deepEqual(await context.cookies(), cookies, label);
+    assert.deepEqual(requests, [], label);
+    assert.equal(await recordChanges.evaluate(({ count, observer }) => count + observer.takeRecords().length), 0, label);
+  } finally {
+    await recordChanges.evaluate(({ observer }) => observer.disconnect());
+    await recordChanges.dispose();
+    context.off('request', recordRequest);
+  }
+}
+
 try {
   const denied = await fetch(base + '/AGENTS.md');
   assert.equal(denied.status, 404);
@@ -127,7 +226,7 @@ try {
       const links = await main.getByRole('link', { name: /\S/ }).evaluateAll(anchors =>
         anchors.map(anchor => anchor.getAttribute('href')).sort());
       assert.deepEqual(links, ['/', '/cabinet/']);
-      assert.equal(await main.locator('form, [data-record], a[download]').count(), 0);
+      assert.equal(await main.locator('form, [data-record], a[download], #support, .faq-list, details').count(), 0);
     }
     async function inspect(route, language, theme, renderedTheme = theme, scale = 100) {
       await load();
@@ -151,17 +250,7 @@ try {
       }
       layouts++;
       if (width === 390) {
-        const { violations, incomplete } = await page.evaluate(async () => {
-          const result = await window.axe.run({
-            runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
-          });
-          return {
-            violations: result.violations.map(rule => [rule.id, rule.nodes.map(node => node.target)]),
-            incomplete: result.incomplete.map(rule => rule.id),
-          };
-        });
-        assert.deepEqual(violations, [], label);
-        incomplete.forEach(rule => manualReview.add(rule));
+        await inspectAxe(page, label, manualReview);
         scans++;
       }
     }
@@ -348,6 +437,84 @@ try {
         }
       }
     }
+    if (width === 390 || width === 320) {
+      await page.addInitScript(() => {
+        window.supportStorageWrites = 0;
+        for (const method of ['setItem', 'removeItem', 'clear']) {
+          const invoke = Storage.prototype[method];
+          Storage.prototype[method] = function (...args) {
+            window.supportStorageWrites++;
+            return invoke.apply(this, args);
+          };
+        }
+      });
+      const reflow = width === 320;
+      const colorScheme = reflow ? 'light' : 'dark';
+      const screenshotThemes = reflow ? { ar: 'auto' } : { ru: 'dark', en: 'light', ar: 'auto' };
+      await page.emulateMedia({ colorScheme });
+      for (const route of ['/', '/cabinet/']) {
+        await page.goto(base + route + '#support');
+        assert.equal(await page.evaluate(() => window.supportStorageWrites), 0);
+        if (reflow) await page.addStyleTag({ content: 'html { font-size: 200% }' });
+        assert.deepEqual(await page.locator('footer nav a').evaluateAll(links => links.map(link => link.getAttribute('href'))),
+          ['/#support', '/#privacy', '/#terms']);
+        if (route === '/') {
+          assert.equal(await page.locator('main #privacy, main #terms').count(), 2);
+          await page.locator('input[name="days"][value="360"]').check();
+          await page.locator('input[name="devices"][value="10"]').check();
+        } else {
+          assert.equal(await page.locator('.cabinet-links a[href="#support"]').count(), 1);
+          await change('fixture', 'stale');
+          await page.locator('input[name="marketing-notices"][value="opted_out"]').check();
+        }
+        await load();
+        for (const language of ['ru', 'en', 'ar']) {
+          await change('language', language);
+          for (const theme of ['dark', 'light', 'auto']) {
+            await change('theme', theme);
+            const label = `${route} support ${language} ${theme} @ ${width} / ${reflow ? 200 : 100}%`;
+            const html = page.locator('html');
+            assert.equal(await html.getAttribute('lang'), language, label);
+            assert.equal(await html.getAttribute('dir'), language === 'ar' ? 'rtl' : 'ltr', label);
+            assert.equal(await html.getAttribute('data-theme'), theme === 'auto' ? colorScheme : theme, label);
+            assert.equal(await html.evaluate(node => getComputedStyle(node).fontSize), reflow ? '32px' : '16px', label);
+            await page.waitForFunction(() => [...document.querySelectorAll('[data-brand]')].every(img => img.complete));
+            await verifySupport(page, language, label);
+            const screenshot = output && theme === screenshotThemes[language];
+            if (!reflow || screenshot) {
+              const section = page.locator('#support');
+              const expand = open => section.locator('details').evaluateAll((topics, open) => {
+                for (const topic of topics) topic.open = open;
+              }, open);
+              await expand(true);
+              if (!reflow) {
+                await inspectAxe(page, label, supportManualReview);
+                supportScans++;
+              }
+              if (screenshot) {
+                await mkdir(output, { recursive: true });
+                const name = `${routeNames[route]}-support-${language}-${theme}-${width}.png`;
+                await section.screenshot({ path: resolve(output, name), animations: 'disabled' });
+              }
+              await expand(false);
+            }
+            supportLayouts++;
+            if (reflow) supportReflows++;
+          }
+        }
+        const firstTopic = page.locator('#support details').first();
+        await firstTopic.locator('summary').press('Enter');
+        await change('theme', 'dark');
+        assert.equal(await firstTopic.getAttribute('open'), '');
+        await change('language', 'en');
+        assert.equal(await page.locator('#support details[open]').count(), 0);
+        await firstTopic.locator('summary').press('Space');
+        assert.equal(await firstTopic.getAttribute('open'), '');
+        await page.reload();
+        await firstTopic.waitFor();
+        assert.equal(await page.locator('#support details[open]').count(), 0);
+      }
+    }
     await page.close();
   }
   assert.deepEqual(errors, []);
@@ -355,9 +522,13 @@ try {
   assert.equal(notificationLayouts, 36);
   assert.equal(notificationReflows, 9);
   assert.equal(scans, 24);
+  assert.equal(supportLayouts, 36);
+  assert.equal(supportReflows, 18);
+  assert.equal(supportScans, 18);
   console.log(JSON.stringify({
     commit, browser: browser.version(), layouts, notificationLayouts, notificationReflows, scans,
-    violations: 0, manualReview: [...manualReview].sort(),
+    supportLayouts, supportReflows, supportScans, violations: 0,
+    manualReview: [...manualReview].sort(), supportManualReview: [...supportManualReview].sort(),
   }));
 } finally {
   await browser.close();

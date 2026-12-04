@@ -5,7 +5,7 @@ import { createFixtureSource, createResourceReader, deviceOptions, quoteForSelec
 import { createDemoNotificationPreference, demo, kinds } from '../../design/preview/demo.mjs';
 import { formatDate, formatMoney, formatNumber, languageCodes, languages, translate } from '../../design/preview/locale.mjs';
 import { createRecords } from '../../design/preview/records.mjs';
-import { copy } from './copy.mjs';
+import { copy, supportTopics } from './copy.mjs';
 
 const root = document.documentElement;
 const main = document.querySelector('main');
@@ -132,7 +132,7 @@ function support() {
   return `<section id="support" class="web-section" aria-labelledby="support-title">
     <div class="section-heading"><h2 id="support-title">${w('support')}</h2><p>${w('supportText')}</p></div>
     <div class="card section-card faq-list">
-      ${['Plans', 'Access', 'Data', 'Traffic'].map(key => `<details>
+      ${supportTopics.map(key => `<details>
         <summary>${w('question' + key)}${icon('chevron')}</summary><p>${w('answer' + key)}</p>
       </details>`).join('')}
     </div>
