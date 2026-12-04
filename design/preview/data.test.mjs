@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { createFixtureSource, createResourceReader, deviceOptions, lifecycle, subscriptionTerms } from './data.mjs';
-import { formatDate, formatMoney, formatNumber, translate } from './locale.mjs';
+import { createDemoNotificationPreference } from './demo.mjs';
+import { formatDate, formatMoney, formatNumber, languages, messageKeys, translate } from './locale.mjs';
 import { createRecords } from './records.mjs';
 
 const selection = { days: 30, devices: 1 };
@@ -38,6 +39,50 @@ function records(language) {
     (amount, currency) => formatMoney(language, amount, currency),
   );
 }
+
+test('marketing starts unset and accepts explicit choices in either direction', () => {
+  const preference = createDemoNotificationPreference();
+  assert.equal(preference.marketing, 'unset');
+  for (const choice of ['opted_in', 'opted_in', 'opted_out', 'opted_out', 'opted_in']) {
+    assert.equal(preference.choose(choice), true);
+    assert.equal(preference.marketing, choice);
+  }
+});
+
+test('invalid marketing actions preserve each existing choice', () => {
+  const preference = createDemoNotificationPreference();
+  for (const state of ['unset', 'opted_in', 'opted_out']) {
+    if (state !== 'unset') preference.choose(state);
+    for (const invalid of [undefined, null, false, true, 'unset', ' opt_in ', 'OPTED_IN', 'constructor', [], {}]) {
+      assert.equal(preference.choose(invalid), false);
+      assert.equal(preference.marketing, state);
+    }
+  }
+});
+
+test('a new demo notification preference resets independently of previous choices', () => {
+  const first = createDemoNotificationPreference();
+  const second = createDemoNotificationPreference();
+  first.choose('opted_out');
+  second.choose('opted_in');
+  assert.equal(createDemoNotificationPreference().marketing, 'unset');
+  assert.equal(first.marketing, 'opted_out');
+  assert.equal(second.marketing, 'opted_in');
+});
+
+test('notification labels and distinct status messages are available in every locale', () => {
+  const statusKeys = ['marketingUnset', 'marketingOptedIn', 'marketingOptedOut'];
+  const keys = ['notifications', 'serviceNotices', 'serviceNoticesHint', 'marketingNotices', 'marketingHint',
+    'marketingDemo', 'marketingEnable', 'marketingDisable', ...statusKeys];
+  for (const lang of Object.keys(languages)) {
+    for (const key of keys) {
+      assert.ok(messageKeys(lang).includes(key), `${lang}/${key}`);
+      assert.ok(translate(lang, key).trim(), `${lang}/${key}`);
+    }
+    assert.notEqual(translate(lang, 'marketingEnable'), translate(lang, 'marketingDisable'));
+    assert.equal(new Set(statusKeys.map(key => translate(lang, key))).size, statusKeys.length);
+  }
+});
 
 test('only closed resource outcomes are published, without contradictory payloads', async () => {
   for (const resource of ['subscription', 'traffic', 'devices', 'payments', 'quote']) {

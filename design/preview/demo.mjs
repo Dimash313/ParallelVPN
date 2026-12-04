@@ -6,6 +6,18 @@ export const demo = Object.freeze({
 
 export const kinds = { mobile: 'phone', computer: 'laptop', tablet: 'tablet' };
 
+export function createDemoNotificationPreference() {
+  let marketing = 'unset';
+  return {
+    get marketing() { return marketing; },
+    choose(choice) {
+      if (choice !== 'opted_in' && choice !== 'opted_out') return false;
+      marketing = choice;
+      return true;
+    },
+  };
+}
+
 export function createDemoSession({ empty = false } = {}) {
   let nextId = 3;
   let bonusApplied = false;

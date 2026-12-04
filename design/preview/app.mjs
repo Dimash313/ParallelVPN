@@ -1,7 +1,7 @@
 import { icon } from '../../packages/ui/icons.mjs';
 import { mountGeometry } from '../../packages/motion/geometry.mjs';
 import { languages, languageCodes, translate, formatDate, formatNumber, formatMoney } from './locale.mjs';
-import { demo, kinds } from './demo.mjs';
+import { createDemoNotificationPreference, demo, kinds } from './demo.mjs';
 import {
   createFixtureSource, createResourceReader, deviceOptions, lifecycle, quoteForSelection,
   scenarios, subscriptionTerms, validSelection,
@@ -26,6 +26,8 @@ const dialog = document.querySelector('dialog');
 const notice = document.querySelector('#notice');
 const narrow = matchMedia('(max-width: 760px)');
 const prefs = getPreferences();
+const notifications = createDemoNotificationPreference();
+const marketingStatus = { unset: 'marketingUnset', opted_in: 'marketingOptedIn', opted_out: 'marketingOptedOut' };
 const source = createFixtureSource();
 const availableData = new Map();
 const loading = Object.freeze({ state: 'loading' });
@@ -175,6 +177,26 @@ function themeRadios() {
     </fieldset>`;
 }
 
+function notificationSettings() {
+  const choices = [['opted_in', 'marketingEnable'], ['opted_out', 'marketingDisable']];
+  return `<section class="card section-card notification-settings" aria-labelledby="notifications-title">
+    <h2 id="notifications-title">${t('notifications')}</h2>
+    <div class="settings-row">
+      <h3>${t('serviceNotices')}</h3><p>${t('serviceNoticesHint')}</p>
+    </div>
+    <fieldset class="settings-row" aria-describedby="marketing-hint marketing-demo">
+      <legend>${t('marketingNotices')}</legend>
+      <p id="marketing-hint">${t('marketingHint')}</p>
+      <p id="marketing-demo">${t('marketingDemo')}</p>
+      <div class="segments">${choices.map(([value, label]) => `<label>
+        <input type="radio" name="marketing-notices" value="${value}" autocomplete="off"
+          ${notifications.marketing === value ? 'checked' : ''}><span>${t(label)}</span>
+      </label>`).join('')}</div>
+      <p id="marketing-status" role="status">${t(marketingStatus[notifications.marketing])}</p>
+    </fieldset>
+  </section>`;
+}
+
 function profile() {
   return `<section class="card account-card" aria-labelledby="account-title">
     <span class="account-logo" aria-hidden="true"><img class="brand mark" src="../../packages/branding/symbol-white.svg" alt="" width="36" height="26"></span>
@@ -190,6 +212,7 @@ function profile() {
       <span class="switch"><input id="motion-switch" data-pref="motion" type="checkbox" role="switch" aria-describedby="motion-hint" ${prefs.motion ? 'checked' : ''}><span></span></span>
     </div>
   </section>
+  ${notificationSettings()}
   ${development ? `<section class="card section-card demo-switch" aria-labelledby="demo-scenario-title">
     <h2 id="demo-scenario-title"><label for="demo-scenario">${t('demoScenario')}</label></h2>
     <p id="scenario-hint">${t('sampleScenarioHint')}</p>
@@ -528,6 +551,12 @@ document.addEventListener('input', event => {
 
 document.addEventListener('change', event => {
   const control = event.target;
+  if (current === 'profile' && control.name === 'marketing-notices') {
+    if (control.checked && notifications.choose(control.value)) {
+      main.querySelector('#marketing-status').textContent = t(marketingStatus[notifications.marketing]);
+    }
+    return;
+  }
   if (current === 'plans' && (control.name === 'quote-term' || control.name === 'quote-devices')) {
     const next = control.name === 'quote-term'
       ? { ...selection, days: Number(control.value) } : { ...selection, devices: Number(control.value) };
