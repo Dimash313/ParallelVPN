@@ -3,6 +3,8 @@
 ## Purpose and boundaries
 ParallelVPN is a Telegram-first commercial VPN subscription product for lawful privacy and connectivity. Use maintained network components through an adapter rather than implement cryptography or a native VPN client in the first release. Competitor recordings inform user-visible workflows only; no copying assets, code or unverified claims about competitors' internals.
 
+The founder recorded the [Parallel Core product direction](PARALLEL-CORE.md#product-scope) in D16. It covers universal performance improvements, profile priorities and conditional Shield scope. Existing launch scope and approval requirements continue to apply.
+
 ## Product surfaces (proposed launch requirements)
 P01–P07 are proposed requirements, not implemented or independently approved capabilities. P08 Acquisition is a founder-approved mandatory launch requirement; detailed policy and implementation acceptance remain open. Their acceptance and open decisions are tracked in STATE.md.
 

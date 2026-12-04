@@ -19,3 +19,7 @@ G01 may leave detailed identity, lifecycle, commerce/privacy policies, asset pro
 
 ## Acquisition dependency track (P08)
 [Founder decision #117](https://github.com/Dimash313/ParallelVPN/issues/117): required before G10. After cycle 039, prepare P-ACQ candidate and explicit acceptance matrix, without changing existing contract versions silently. Reviewed P-ID shared boundary first; isolated synthetic campaign/attribution model after relevant approval; G06 link ingress and preserved customer/referral paths; G07 verified trial/ledger events and acquisition accounting/metrics; G08 separate scoped partner and owner views; G09 privacy/legal, authorized operator, staging, restore and reconciliation; G10 exact candidate independent PASS. All ACQ-01–05 requirements must pass; no actual collection, advertising spend or payout until applicable policy and authorization. PR #114 is merged at `53f4b663067bbf7130a3554835eb66d386aab653`; the Acquisition documentation awaits scoped review. This is roadmap only, no new implementation assignment.
+
+## Parallel Core strategic track
+
+The [Parallel Core strategy](PARALLEL-CORE.md#roadmap-and-phase-evidence) records the founder's D16 directional ranges, prerequisites and exit evidence. The main foundation remains the priority through the 054–100 range. The I1 then L1 sequence, P08 and existing gates continue to govern the product plan. Further work requires explicit scope and applicable approvals.
