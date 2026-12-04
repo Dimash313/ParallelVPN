@@ -27,7 +27,10 @@ The preview server provides a static development surface with no authentication.
 - **Overview** shows the supplied subscription status, usage snapshot and registered devices. Open the detail screens for subscription dates, traffic allowance, the subscription builder and payment history.
 - **Devices** adds or removes synthetic registrations from five demo slots.
 - **Bonuses** shows a personal example invitation link and a separate form to apply `DEMO50` once per session.
-- **Help** explains the demo subscription, devices, usage and connection scope.
+- **Help** covers subscription and renewal, demo device registration, usage
+  snapshots, connection limits, cancellation and refunds, and privacy and
+  account deletion. The native FAQs are available in RU, EN and AR.
+  Support and privacy request channels are unavailable in the preview.
 - **Profile** provides language, appearance and ambient motion controls.
 
 **Profile → Notifications** explains necessary service and security notices
@@ -160,6 +163,9 @@ mandatory dependencies or the expected browser are missing. Set
 Notification coverage includes keyboard selection, reload reset, unchanged
 browser storage, no requests on selection and RU/EN/AR reflow in Dark,
 Light and Auto.
+Help coverage exercises all six FAQs with the keyboard, checks focus and
+storage and request isolation, and checks the expanded answers in Dark,
+Light and Auto, including 200% text at 320 px.
 The Visual workflow tests the pull request HEAD and uploads artifacts named
 for that SHA. Its historic benchmark commit is fetched from the public PR #6
 ref during CI only when the commit is missing after the squash merge.

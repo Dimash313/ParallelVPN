@@ -1,6 +1,6 @@
 import { icon } from '../../packages/ui/icons.mjs';
 import { mountGeometry } from '../../packages/motion/geometry.mjs';
-import { languages, languageCodes, translate, formatDate, formatNumber, formatMoney } from './locale.mjs';
+import { helpTopics, languages, languageCodes, translate, formatDate, formatNumber, formatMoney } from './locale.mjs';
 import { createDemoNotificationPreference, demo, kinds } from './demo.mjs';
 import {
   createFixtureSource, createResourceReader, deviceOptions, lifecycle, quoteForSelection,
@@ -160,13 +160,13 @@ function bonuses() {
 }
 
 function help() {
-  const questions = ['Sub', 'Device', 'Traffic', 'Network'].map(item =>
-    `<details><summary>${t('faq' + item)}${icon('chevron')}</summary><p>${t('answer' + item)}</p></details>`).join('');
+  const questions = helpTopics.map(topic =>
+    `<details><summary><span>${t('faq' + topic)}</span>${icon('chevron')}</summary><p>${t('answer' + topic)}</p></details>`).join('');
   return `<section class="card sub-hero help-hero" aria-labelledby="faq-title">
     ${artwork('mesh')}
     <div class="sub-copy"><div class="card-title">${tile('help')}<h2 id="faq-title">${t('faq')}</h2></div></div>
   </section>
-  <section class="card faq-list" aria-labelledby="faq-title">${questions}</section>`;
+  <section class="card faq-list miniapp-faq" aria-labelledby="faq-title">${questions}</section>`;
 }
 
 function themeRadios() {
