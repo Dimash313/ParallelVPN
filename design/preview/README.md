@@ -30,6 +30,13 @@ The preview server provides a static development surface with no authentication.
 - **Help** explains the demo subscription, devices, usage and connection scope.
 - **Profile** provides language, appearance and ambient motion controls.
 
+**Profile → Notifications** explains necessary service and security notices
+separately from optional marketing. Marketing starts off with no choice
+recorded. Enable and disable are explicit demo choices that survive in-page
+navigation and display changes. Reloading starts a new demo choice. Offers
+and subscription management remain available with either choice. The
+preview keeps the choice in page memory and records no consent or dispatch.
+
 **Configure subscription** offers 30, 90, 180 and 360 days and 1–10 device
 slots. Each change updates the selected parameters and requests a display
 quote. The regular fixture displays **Not configured** for cost and traffic
@@ -150,6 +157,9 @@ missing.
 The browser suite starts a disposable loopback listener and fails when
 mandatory dependencies or the expected browser are missing. Set
 `EVIDENCE_DIR` to write captures and results to a separate directory.
+Notification coverage includes keyboard selection, reload reset, unchanged
+browser storage, no requests on selection and RU/EN/AR reflow in Dark,
+Light and Auto.
 The Visual workflow tests the pull request HEAD and uploads artifacts named
 for that SHA. Its historic benchmark commit is fetched from the public PR #6
 ref during CI only when the commit is missing after the squash merge.
