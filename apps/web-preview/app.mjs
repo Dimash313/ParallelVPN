@@ -12,6 +12,10 @@ const main = document.querySelector('main');
 const header = document.querySelector('header');
 const footer = document.querySelector('footer');
 const cabinet = location.pathname === '/cabinet/';
+const connect = location.pathname === '/connect/';
+const platforms = new Map([
+  ['android', 'Android'], ['ios', 'iOS'], ['windows', 'Windows'], ['macos', 'macOS'], ['linux', 'Linux'],
+]);
 const themes = ['dark', 'light', 'auto'];
 const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -38,6 +42,7 @@ const slot = name => `<div data-record="${name}" aria-live="polite"></div>`;
 const data = new Map();
 const source = createFixtureSource();
 let selection = { days: subscriptionTerms[0], devices: deviceOptions[0] };
+let platform = '';
 let scenario = 'default';
 let geometry;
 const reader = createResourceReader(source, (resource, outcome) => {
@@ -46,7 +51,8 @@ const reader = createResourceReader(source, (resource, outcome) => {
 });
 
 function selectControl(id, name, choices, value, symbol) {
-  return `<div class="quick-control">${icon(symbol)}<select id="${id}" aria-label="${name}">
+  const label = name ? ` aria-label="${name}"` : '';
+  return `<div class="quick-control">${icon(symbol)}<select id="${id}"${label}>
     ${choices.map(([key, text]) => `<option value="${key}" ${key === value ? 'selected' : ''}>${text}</option>`).join('')}
   </select>${icon('chevron')}</div>`;
 }
@@ -56,8 +62,9 @@ function renderChrome() {
   header.innerHTML = `<div class="web-shell header-content">
     <a class="wordmark" href="/">${image('horizontal')}</a>
     <nav class="routes" aria-label="${t('nav')}">
-      <a href="/" ${cabinet ? '' : 'aria-current="page"'}>${w('site')}</a>
+      <a href="/" ${!cabinet && !connect ? 'aria-current="page"' : ''}>${w('site')}</a>
       <a href="/cabinet/" ${cabinet ? 'aria-current="page"' : ''}>${w('cabinet')}</a>
+      <a href="/connect/" ${connect ? 'aria-current="page"' : ''}>${w('connect')}</a>
     </nav>
     <div class="topbar-actions">
       ${selectControl('language', t('language'), Object.entries(languageCodes), prefs.language, 'globe')}
@@ -167,6 +174,37 @@ function renderCabinet() {
   ${support()}`;
 }
 
+function renderConnect() {
+  return `<section class="hero card connect-hero">
+    ${artwork('mesh')}
+    <span class="hero-mark" aria-hidden="true">${image('symbol')}</span>
+    <div class="hero-copy">
+      <h1>${w('connect')}</h1><p>${w('connectIntro')}</p>
+      <div class="hero-links">
+        <a class="button subtle" href="/">${w('backToSite')}</a>
+        <a class="button subtle" href="/cabinet/">${w('openCabinet')}</a>
+      </div>
+    </div>
+  </section>
+  <div class="web-section platform-grid">
+    <section class="card section-card" aria-labelledby="connect-compatibility-title">
+      <div class="card-title">${tile('devices')}<h2 id="connect-compatibility-title">${w('connectCompatibility')}</h2></div>
+      <div class="connect-selector">
+        <label for="connect-platform">${w('connectPlatform')}</label>
+        ${selectControl('connect-platform', null, [['', w('connectChoose')], ...platforms], platform, 'laptop')}
+      </div>
+      <p class="connect-status" aria-live="polite" data-connect-compatibility="unverified">
+        <bdi id="connect-platform-name" dir="ltr">${platforms.get(platform) ?? ''}</bdi>
+        <span>${w('connectCompatibilityUnverified')}</span>
+      </p>
+    </section>
+    <section class="card section-card" aria-labelledby="connect-access-title">
+      <div class="card-title">${tile('activity')}<h2 id="connect-access-title">${w('connectAccess')}</h2></div>
+      <p data-connect-access="unknown">${w('connectAccessUnknown')}</p>
+    </section>
+  </div>`;
+}
+
 function paintDevices(node, outcome) {
   node.replaceChildren();
   if (outcome.state !== 'ready') {
@@ -235,9 +273,9 @@ function render() {
   geometry?.dispose();
   root.lang = prefs.language;
   root.dir = prefs.language === 'ar' ? 'rtl' : 'ltr';
-  document.title = cabinet ? `${w('cabinet')} · ParallelVPN` : 'ParallelVPN';
+  document.title = cabinet || connect ? `${w(connect ? 'connect' : 'cabinet')} · ParallelVPN` : 'ParallelVPN';
   renderChrome();
-  main.innerHTML = cabinet ? renderCabinet() : renderSite();
+  main.innerHTML = connect ? renderConnect() : cabinet ? renderCabinet() : renderSite();
   main.className = 'web-shell scene';
   main.dataset.entry = 'true';
   const canvas = main.querySelector('canvas');
@@ -248,6 +286,11 @@ function render() {
 
 document.addEventListener('change', event => {
   const field = event.target;
+  if (field.id === 'connect-platform') {
+    platform = platforms.has(field.value) ? field.value : '';
+    document.querySelector('#connect-platform-name').textContent = platforms.get(platform) ?? '';
+    return;
+  }
   if (field.name === 'days' || field.name === 'devices') {
     const next = { ...selection, [field.name]: Number(field.value) };
     if (validSelection(next)) {
@@ -293,4 +336,4 @@ window.addEventListener('pagehide', () => {
   if (document.hidden) geometry?.update({ mode: 'paused' });
 });
 render();
-load();
+if (!connect) load();

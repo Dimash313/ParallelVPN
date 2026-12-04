@@ -38,9 +38,9 @@ body { min-block-size: 100dvh; }
 }
 main.web-shell { padding-block: clamp(1rem, 4vw, 3.25rem) 3.5rem; }
 .site-hero { min-block-size: clamp(26rem, 42vw, 38rem); }
-.cabinet-hero { min-block-size: clamp(16rem, 26vw, 23rem); }
+.cabinet-hero, .connect-hero { min-block-size: clamp(16rem, 26vw, 23rem); }
 .site-hero .hero-copy { inline-size: min(100%, 40rem); }
-.cabinet-hero .hero-copy { inline-size: min(100%, 34rem); }
+.cabinet-hero .hero-copy, .connect-hero .hero-copy { inline-size: min(100%, 34rem); }
 .hero h1 {
   max-inline-size: 12ch;
   font-size: clamp(2.5rem, 6.8vw, 6rem);
@@ -49,7 +49,7 @@ main.web-shell { padding-block: clamp(1rem, 4vw, 3.25rem) 3.5rem; }
   letter-spacing: -.07em;
   margin-block: 1.05rem .85rem;
 }
-.cabinet-hero h1 { font-size: clamp(2.65rem, 5vw, 4.8rem); }
+.cabinet-hero h1, .connect-hero h1 { font-size: clamp(2.65rem, 5vw, 4.8rem); }
 .hero p, .section-heading p, .web-section .section-card > p, .web-section.section-card > p {
   max-inline-size: 59ch;
   color: var(--muted);
@@ -100,6 +100,19 @@ h3 { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
 .profile-settings .quick-control { max-inline-size: 100%; }
 .motion-control { display: inline-flex; gap: .55rem; align-items: center; min-block-size: 44px; }
 .motion-control input { inline-size: 1.1rem; block-size: 1.1rem; accent-color: var(--action); }
+.connect-selector {
+  display: grid;
+  gap: .4rem;
+  max-inline-size: 23rem;
+  margin-block-start: 1rem;
+}
+.connect-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .15rem .5rem;
+}
+.connect-status bdi { color: var(--text); font-weight: 650; }
+.connect-status bdi:empty { display: none; }
 .device-state { color: var(--muted); margin-block-start: .7rem; }
 .web-footer { border-block-start: 1px solid var(--line); background: var(--rail); }
 .footer-content {

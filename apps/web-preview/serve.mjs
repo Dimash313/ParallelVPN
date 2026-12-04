@@ -5,7 +5,7 @@ import { extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const root = new URL('../../', import.meta.url);
-const routes = new Set(['/', '/cabinet/']);
+const routes = new Set(['/', '/cabinet/', '/connect/']);
 const files = /^\/(?:apps\/web-preview\/(?:app\.mjs|copy\.mjs|web\.css)|design\/preview\/(?:locale|data|demo|records)\.mjs|design\/preview\/miniapp\.css|packages\/(?:branding|motion|ui)\/[a-z0-9.-]+)$/;
 const types = { '.html': 'text/html', '.mjs': 'text/javascript', '.css': 'text/css',
   '.svg': 'image/svg+xml', '.png': 'image/png' };
@@ -14,13 +14,17 @@ const policy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-
 export async function startWebPreview({ port = 3000, host = '127.0.0.1' } = {}) {
   const server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url, 'http://localhost');
-    if (pathname === '/cabinet') {
-      response.writeHead(308, { Location: '/cabinet/' }).end();
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      response.writeHead(404).end();
+      return;
+    }
+    if (!pathname.endsWith('/') && routes.has(pathname + '/')) {
+      response.writeHead(308, { Location: pathname + '/' }).end();
       return;
     }
     const path = routes.has(pathname) ? '/apps/web-preview/index.html' : pathname;
     const type = types[extname(path)];
-    if (!['GET', 'HEAD'].includes(request.method) || (!routes.has(pathname) && !files.test(path)) || !type) {
+    if ((!routes.has(pathname) && !files.test(path)) || !type) {
       response.writeHead(404).end();
       return;
     }
