@@ -31,6 +31,14 @@ retain language, theme and motion in browser storage. The **Data example**
 selector shows standard, zero, unknown and stale fixture states. Switching
 examples does not edit the account or create a transaction.
 
+**Cabinet → Settings → Notifications** uses the Mini App's demo preference
+model and localized labels. Necessary service and security notices are
+explained separately. Optional marketing begins off with no choice recorded.
+The demo choice persists during in-page navigation and display or fixture
+changes. It resets on reload or when opening a new document. Offers and
+subscription management stay available with either choice. The prototype
+keeps the choice in page memory and records no consent or dispatch.
+
 The connection page lets you select a platform without signing in.
 Compatibility is pending verification for every platform, and access
 status is unknown. The platform choice lives on the page. Language,
@@ -53,10 +61,13 @@ The browser suite uses the Mini App's pinned Chromium and axe tooling.
 It checks local routing and resources, keyboard/FAQ navigation, the
 subscription builder, settings and persistence, Auto and reduced motion,
 all three routes in RU/EN/AR at 1440, 390 and 320 px in Dark and Light,
-the connection page in Auto, and zero/unknown/stale cabinet data. The
-connection page checks also cover platform selection, keyboard navigation,
-localized status and the absence of external requests. Chromium
-screenshots use reduced motion for reproducible frames.
+the connection page and cabinet in Auto, and zero/unknown/stale cabinet data.
+Notification checks cover native keyboard selection and focus, both choices,
+200% text at 320 px, retention and reload reset, and unchanged records,
+storage and requests on selection. The connection page checks also cover
+platform selection, keyboard navigation, localized status and the absence
+of external requests. Chromium screenshots use reduced motion for
+reproducible frames.
 
 - [Public site · RU / Dark](evidence/site-ru-dark.png)
 - [Subscription builder · EN / Dark](evidence/builder-en-dark.png)

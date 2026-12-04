@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createFixtureSource, deviceOptions, subscriptionTerms } from '../../design/preview/data.mjs';
+import { createDemoNotificationPreference } from '../../design/preview/demo.mjs';
+import { languages, messageKeys, translate } from '../../design/preview/locale.mjs';
 import { copy } from './copy.mjs';
 import { startWebPreview } from './serve.mjs';
 
@@ -98,4 +100,56 @@ test('preview exposes only read methods, explicit routes and allowlisted local a
     assert.equal(response.headers.get('location'), null);
     assert.equal(await response.text(), '');
   }
+});
+
+test('cabinet marketing uses the shared closed preference states', () => {
+  const preference = createDemoNotificationPreference();
+  assert.equal(preference.marketing, 'unset');
+  for (const state of ['unset', 'opted_in', 'opted_out', 'opted_in']) {
+    if (state !== 'unset') assert.equal(preference.choose(state), true);
+    for (const action of [undefined, null, true, 'unset', 'OPTED_IN', 'constructor', {}]) {
+      assert.equal(preference.choose(action), false);
+      assert.equal(preference.marketing, state);
+    }
+  }
+});
+
+test('a fresh cabinet notification preference starts unset and is isolated', () => {
+  const first = createDemoNotificationPreference();
+  const second = createDemoNotificationPreference();
+  first.choose('opted_out');
+  second.choose('opted_in');
+  assert.equal(first.marketing, 'opted_out');
+  assert.equal(second.marketing, 'opted_in');
+  assert.equal(createDemoNotificationPreference().marketing, 'unset');
+});
+
+test('cabinet notification choices and distinct statuses use shared localized copy', () => {
+  const status = ['marketingUnset', 'marketingOptedIn', 'marketingOptedOut'];
+  const keys = ['notifications', 'serviceNotices', 'serviceNoticesHint', 'marketingNotices', 'marketingHint',
+    'marketingDemo', 'marketingEnable', 'marketingDisable', ...status];
+  for (const language of Object.keys(languages)) {
+    const available = new Set(messageKeys(language));
+    for (const key of keys) {
+      assert.ok(available.has(key) && translate(language, key).trim(), `${language}/${key}`);
+    }
+    assert.notEqual(translate(language, 'marketingEnable'), translate(language, 'marketingDisable'));
+    assert.equal(new Set(status.map(key => translate(language, key))).size, status.length);
+  }
+});
+
+test('cabinet notifications use the existing document and local assets', async t => {
+  const origin = await previewOrigin(t);
+  const cabinet = await fetch(origin + '/cabinet/#settings');
+  assert.equal(cabinet.status, 200);
+  assert.equal(cabinet.headers.get('set-cookie'), null);
+  await cabinet.text();
+  for (const asset of ['demo.mjs', 'locale.mjs']) {
+    const response = await fetch(`${origin}/design/preview/${asset}`, { method: 'HEAD' });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'text/javascript; charset=utf-8');
+  }
+  const response = await fetch(origin + '/cabinet/notifications/');
+  assert.equal(response.status, 404);
+  await response.text();
 });
