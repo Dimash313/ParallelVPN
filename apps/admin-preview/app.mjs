@@ -4,9 +4,9 @@ import { createFixtureSource, createResourceReader, validSelection } from '../..
 import { createRecords } from '../../design/preview/records.mjs';
 import { formatDate, formatMoney, formatNumber, languageCodes, languages, translate } from '../../design/preview/locale.mjs';
 import { label } from './copy.mjs';
-import { allowed, catalogFor, newCampaign, newSession, rolePages, saveCampaign, saveCatalog,
+import { allowed, catalogFor, newCampaign, newHealthPreview, newSession, rolePages, saveCampaign, saveCatalog,
   scenarios } from './model.mjs';
-import { deviceList, escape, symbols, viewAccounts, viewAudit, viewCatalog, viewHealth,
+import { deviceList, escape, symbols, viewAccounts, viewAudit, viewCatalog, viewHealth, viewHealthObservation,
   viewOverview, viewPayments, viewPromotions, viewSupport } from './views.mjs';
 
 const root = document.documentElement;
@@ -34,6 +34,7 @@ let session = newSession();
 let draft = { ...session.campaigns[0] };
 let selection = { days: 30, devices: 1 };
 let scenario = 'default';
+const health = newHealthPreview();
 let geometry;
 const data = new Map();
 const loading = Object.freeze({ state: 'loading' });
@@ -103,7 +104,7 @@ function showPage({ load = false, focus = '' } = {}) {
     <p>${l(visible ? page + 'Hint' : 'restricted')}</p></header>`;
   main.innerHTML = `<div class="scene" data-entry="true">${heading}
     ${visible ? pages[page]({ l, t, number, date, role, session, draft, selection,
-      scenario, placeholders: catalogFor(session, selection) }) : ''}</div>`;
+      scenario, health, language: prefs.language, placeholders: catalogFor(session, selection) }) : ''}</div>`;
   if (page === 'overview') main.querySelector('h1').tabIndex = -1;
   const canvas = main.querySelector('canvas');
   if (canvas) geometry = mountGeometry(canvas, { family: canvas.dataset.family,
@@ -193,6 +194,15 @@ document.addEventListener('change', event => {
   } else if (page === 'accounts' && field.name === 'scenario' && scenarios.includes(field.value)) {
     scenario = field.value;
     loadRecords();
+  } else if (page === 'health' && allowed(role, page)
+      && field === main.querySelector('[name="healthScenario"]')) {
+    if (!health.select(field.value)) {
+      field.value = health.scenario;
+      return;
+    }
+    main.querySelector('#health-observation').innerHTML = viewHealthObservation({
+      l, language: prefs.language, observation: health.observation,
+    });
   } else if (page === 'promotions' && allowed(role, page)) {
     if (field.name === 'campaign') setCampaign(field.value, '[name="campaign"]');
     else if (field.name === 'scope') {
@@ -241,6 +251,7 @@ document.addEventListener('click', event => {
     draft = { ...session.campaigns[0] };
     selection = { days: 30, devices: 1 };
     scenario = 'default';
+    health.reset();
     showPage({ load: true });
     announcement.textContent = l('resetDone');
   } else if (button.dataset.action === 'new' && allowed(role, 'promotions') && page === 'promotions') {

@@ -20,6 +20,42 @@ export const cases = Object.freeze([
   Object.freeze({ id: 'DEMO-CASE-018', account: demo.account, subject: 'caseCancellation', status: 'caseEscalated' }),
 ]);
 
+const healthExamples = Object.freeze({
+  normal: Object.freeze({
+    state: 'available', freshness: 'current', observedAt: '2026-12-01T10:14:00Z', lastState: null,
+  }),
+  degraded: Object.freeze({
+    state: 'degraded', freshness: 'current', observedAt: '2026-12-01T10:12:00Z', lastState: null,
+  }),
+  unavailable: Object.freeze({
+    state: 'unavailable', freshness: 'current', observedAt: '2026-12-01T10:13:00Z', lastState: null,
+  }),
+  stale: Object.freeze({
+    state: 'unknown', freshness: 'stale', observedAt: '2026-12-01T09:30:00Z', lastState: 'available',
+  }),
+  unknown: Object.freeze({
+    state: 'unknown', freshness: 'unknown', observedAt: null, lastState: null,
+  }),
+  recovery: Object.freeze({
+    state: 'recovered', freshness: 'current', observedAt: '2026-12-01T10:15:00Z', lastState: null,
+  }),
+});
+export const healthScenarios = Object.freeze(Object.keys(healthExamples));
+
+export function newHealthPreview() {
+  let scenario = 'normal';
+  return Object.freeze({
+    get scenario() { return scenario; },
+    get observation() { return healthExamples[scenario]; },
+    select(choice) {
+      if (!healthScenarios.includes(choice)) return false;
+      scenario = choice;
+      return true;
+    },
+    reset() { scenario = 'normal'; },
+  });
+}
+
 const initial = Object.freeze({
   id: 'DEMO-PROMO-001', name: '', discount: 15, scope: 'global', scopeValue: '',
   start: '2026-12-08', end: '2026-12-18', state: 'draft', audience: 'all', channel: 'cabinet',

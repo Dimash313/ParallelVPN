@@ -112,6 +112,18 @@ main { padding-block-start: clamp(1.15rem, 3vw, 2.75rem); }
 [data-resource] > p, .entry-meta { color: var(--muted); font-size: .875rem; }
 [data-resource] .record-facts dd, .item-row { overflow-wrap: anywhere; }
 .faq-list .record-facts { margin-block-start: 0; padding-block-end: .75rem; }
+.health-facts { grid-template-columns: minmax(0, 1fr); gap: 0; margin-block-end: 0; }
+.health-facts > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: .25rem .7rem;
+  align-items: baseline;
+  padding-block: .65rem;
+}
+.health-facts > div + div { border-block-start: 1px solid var(--line); }
+.health-facts > div:last-child { padding-block-end: 0; }
+.health-facts dd { margin: 0; }
+.health-facts :is(dt, dd) { overflow-wrap: anywhere; }
 .stage-footer { align-items: center; }
 .stage-footer .button { padding-block: .4rem; }
 .announcement { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }

@@ -4,6 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
 import { launchPinnedBrowser, verifyCiHead } from '../../design/preview/browser-tools.mjs';
+import { label } from './copy.mjs';
 import { startAdminPreview } from './serve.mjs';
 
 const require = createRequire(new URL('../../design/preview/browser-tools.mjs', import.meta.url));
@@ -16,6 +17,20 @@ const errors = [];
 let layouts = 0;
 let scans = 0;
 let audienceChecks = 0;
+let healthLayouts = 0;
+let healthReflows = 0;
+let healthScans = 0;
+const manualReview = new Set();
+const healthManualReview = new Set();
+const healthExamples = {
+  normal: ['available', 'current', '2026-12-01T10:14:00Z', null],
+  degraded: ['degraded', 'current', '2026-12-01T10:12:00Z', null],
+  unavailable: ['unavailable', 'current', '2026-12-01T10:13:00Z', null],
+  stale: ['unknown', 'stale', '2026-12-01T09:30:00Z', 'available'],
+  unknown: ['unknown', 'unknown', null, null],
+  recovery: ['recovered', 'current', '2026-12-01T10:15:00Z', null],
+};
+const healthChoices = Object.keys(healthExamples);
 const policyLanguage = {
   ru: [/из будущих рекламных рассылок будут исключены получатели, отказавшиеся от них/i, /утверждения политики согласия и критериев отбора/],
   en: [/future marketing notifications will exclude recipients who have opted out/i, /approval of the consent and eligibility policy/],
@@ -53,12 +68,173 @@ async function capture(page, name) {
   await page.screenshot({ path: resolve(folder, name + '.png'), animations: 'disabled', fullPage: true });
 }
 
-async function scan(page, description) {
-  const violations = await page.evaluate(async () => (await window.axe.run({
-    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
-  })).violations.map(rule => [rule.id, rule.nodes.map(node => node.target)]));
+async function scan(page, description, health = false) {
+  const { violations, incomplete } = await page.evaluate(async () => {
+    const result = await window.axe.run({
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+    });
+    return {
+      violations: result.violations.map(rule => [rule.id, rule.nodes.map(node => node.target)]),
+      incomplete: result.incomplete.map(rule => rule.id),
+    };
+  });
   assert.deepEqual(violations, [], description);
+  for (const rule of incomplete) {
+    manualReview.add(rule);
+    if (health) healthManualReview.add(rule);
+  }
   scans++;
+  if (health) healthScans++;
+}
+
+const localizedHealth = (language, prefix, value) => label(
+  language, prefix + value[0].toUpperCase() + value.slice(1),
+);
+const healthSelect = page => page.locator('select[name="healthScenario"]');
+async function assertHealth(page, language, scenario) {
+  const [state, freshness, at, lastState] = healthExamples[scenario];
+  const { timeText, ...facts } = await page.locator('main').evaluate(main => {
+    const observation = main.querySelector('#health-observation');
+    const state = observation.querySelector('[data-health-state]');
+    const freshness = observation.querySelector('[data-health-freshness]');
+    const provider = main.querySelector('[data-health-provider]');
+    const field = main.querySelector('select');
+    const time = observation.querySelector('time');
+    return {
+      choice: field.value,
+      choices: [...field.options].map(option => option.value),
+      describedBy: field.getAttribute('aria-describedby'),
+      state: state.dataset.healthState,
+      stateText: state.textContent,
+      freshness: freshness.dataset.healthFreshness,
+      freshnessText: freshness.textContent,
+      at: time?.dateTime ?? null,
+      timeText: time?.textContent ?? null,
+      lastState: observation.querySelector('[data-health-last-state]')?.dataset.healthLastState ?? null,
+      provider: provider.dataset.healthProvider,
+      providerText: provider.textContent,
+      atomic: observation.getAttribute('aria-atomic'),
+      role: observation.getAttribute('role'),
+      extraActions: main.querySelectorAll('a, button, form, input, [data-resource]').length,
+      fits: document.documentElement.scrollWidth <= innerWidth + 1,
+    };
+  });
+  assert.equal(await page.getByRole('combobox', { name: label(language, 'healthScenario'), exact: true }).count(), 1);
+  assert.deepEqual(facts, {
+    choice: scenario, choices: healthChoices, describedBy: 'health-note',
+    state, stateText: localizedHealth(language, 'healthState', state),
+    freshness, freshnessText: localizedHealth(language, 'healthFresh', freshness),
+    at, lastState,
+    provider: 'unknown', providerText: label(language, 'healthStateUnknown'),
+    atomic: 'true', role: 'status', extraActions: 0, fits: true,
+  }, `${language} ${scenario}`);
+  if (at) {
+    assert.match(timeText, /UTC$/);
+    if (language === 'ar') assert.match(timeText, /[٠-٩]/);
+  } else assert.equal(timeText, null);
+}
+
+async function checkHealthRoles(page) {
+  const scopes = {
+    admin: ['overview', 'accounts', 'catalog', 'promotions', 'audit', 'health'],
+    support: ['overview', 'support', 'health'],
+    billing: ['overview', 'payments', 'health'],
+    reviewer: ['overview', 'audit', 'health'],
+  };
+  await page.evaluate(() => {
+    window.previewStorageWrites = 0;
+    for (const method of ['setItem', 'removeItem', 'clear']) {
+      const original = Storage.prototype[method];
+      Storage.prototype[method] = function (...args) {
+        window.previewStorageWrites++;
+        return original.apply(this, args);
+      };
+    }
+  });
+  const storage = () => page.evaluate(() => ({
+    local: { ...localStorage }, session: { ...sessionStorage }, cookies: document.cookie,
+    writes: window.previewStorageWrites,
+  }));
+  const before = await storage();
+  let selected = 'normal';
+  let aggregate;
+  for (const [role, sections] of Object.entries(scopes)) {
+    await page.locator('#role').selectOption(role);
+    const nav = await page.locator('.admin-nav a').evaluateAll(links => links.map(link => link.hash.slice(1)));
+    assert.deepEqual(nav, sections);
+    const denied = ['accounts', 'payments', 'promotions', 'support'].find(name => !sections.includes(name));
+    await page.evaluate(name => { location.hash = name; }, denied);
+    await page.getByText('This section is unavailable for this demo role.').waitFor();
+    assert.equal(await healthSelect(page).count(), 0);
+    await section(page, 'health');
+    await assertHealth(page, 'en', selected);
+    const requests = [];
+    const record = request => requests.push(request.url());
+    page.on('request', record);
+    try {
+      for (const choice of healthChoices) {
+        await choose(page, 'healthScenario', choice);
+        await assertHealth(page, 'en', choice);
+        selected = choice;
+      }
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.deepEqual(requests, [], role);
+    } finally { page.off('request', record); }
+    const content = await page.locator('main').textContent();
+    aggregate ??= content;
+    assert.equal(content, aggregate, role);
+  }
+  assert.deepEqual(await storage(), before, 'health must leave storage and cookies untouched');
+
+  await page.locator('#role').selectOption('admin');
+  await section(page, 'accounts');
+  assert.equal(await page.locator('[name="scenario"]').inputValue(), 'stale');
+  assert.equal(await page.getByRole('meter').getAttribute('aria-valuenow'), '24');
+  await section(page, 'catalog');
+  assert.equal(await page.locator('[name="days"]:checked').inputValue(), '360');
+  assert.equal(await page.locator('[name="devices"]:checked').inputValue(), '10');
+  assert.equal(await page.locator('[name="price"]').inputValue(), 'inReview');
+  await section(page, 'promotions');
+  assert.equal(await page.locator('[name="state"]').inputValue(), 'paused');
+  await section(page, 'audit');
+  assert.equal(await page.getByText('Campaign draft saved').count(), 2);
+  assert.equal(await page.getByText('Subscription settings saved').count(), 1);
+  return Object.keys(scopes).length;
+}
+
+async function checkHealthInteraction(page) {
+  await section(page, 'health');
+  await assertHealth(page, 'en', 'normal');
+  await healthSelect(page).press('ArrowDown');
+  await assertHealth(page, 'en', 'degraded');
+  assert.equal(await page.locator(':focus').getAttribute('name'), 'healthScenario');
+  await healthSelect(page).evaluate(field => {
+    const invalid = new Option('Invalid choice', '__proto__');
+    field.add(invalid);
+    field.value = invalid.value;
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+    invalid.remove();
+  });
+  await assertHealth(page, 'en', 'degraded');
+  await section(page, 'overview');
+  await section(page, 'health');
+  await assertHealth(page, 'en', 'degraded');
+  await page.locator('#language').selectOption('ar');
+  await page.locator('html[dir="rtl"]').waitFor();
+  await page.locator('#theme').selectOption('auto');
+  for (const theme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.locator(`html[data-theme="${theme}"]`).waitFor();
+    await assertHealth(page, 'ar', 'degraded');
+  }
+  await page.getByRole('button', { name: label('ar', 'reset') }).click();
+  await assertHealth(page, 'ar', 'normal');
+  await choose(page, 'healthScenario', 'recovery');
+  await page.reload();
+  await assertHealth(page, 'ar', 'normal');
+  assert.equal(await page.locator('#theme').inputValue(), 'auto');
+  assert.equal(await page.locator('#language').inputValue(), 'ar');
+  await page.locator('#language').selectOption('en');
 }
 
 try {
@@ -101,6 +277,21 @@ try {
           if (width === 390 && ['overview', 'accounts', 'promotions'].includes(name)) await scan(page, description);
           if (width === 1440 && language === 'ru' && theme === 'dark' && name === 'overview') await capture(page, 'overview-ru-dark');
           if (width === 390 && language === 'ar' && theme === 'light' && name === 'accounts') await capture(page, 'accounts-ar-light');
+          if (name === 'health') {
+            for (const choice of healthChoices) {
+              await choose(page, 'healthScenario', choice);
+              await assertHealth(page, language, choice);
+              healthLayouts++;
+              if (width === 390) await scan(page, `${description} ${choice}`, true);
+              if (width === 1440 && language === 'en' && theme === 'dark' && choice === 'unavailable') {
+                await capture(page, 'health-unavailable-en-dark');
+              }
+              if (width === 320 && language === 'ar' && theme === 'light' && choice === 'stale') {
+                await capture(page, 'health-stale-ar-light');
+              }
+            }
+            await choose(page, 'healthScenario', 'normal');
+          }
         }
       }
     }
@@ -109,6 +300,19 @@ try {
       await page.addStyleTag({ content: 'html { font-size: 200% !important }' });
       await section(page, 'promotions');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    }
+    if (width === 320 || width === 1440) {
+      if (width === 1440) await page.addStyleTag({ content: 'html { font-size: 200% !important }' });
+      await section(page, 'health');
+      for (const language of ['ru', 'en', 'ar']) {
+        await page.locator('#language').selectOption(language);
+        for (const theme of ['light', 'dark']) {
+          await page.locator('#theme').selectOption(theme);
+          await choose(page, 'healthScenario', 'stale');
+          await assertHealth(page, language, 'stale');
+          healthReflows++;
+        }
+      }
     }
     await page.close();
   }
@@ -172,6 +376,8 @@ try {
   assert.equal(await page.getByRole('meter').getAttribute('aria-valuenow'), '24');
   assert.equal(await page.locator('[data-state="stale"]').count(), 3);
 
+  const healthRoles = await checkHealthRoles(page);
+
   await page.locator('#role').selectOption('support');
   assert.equal(await page.locator('a[href="#accounts"]').count(), 0);
   await page.evaluate(() => { location.hash = 'promotions'; });
@@ -196,6 +402,7 @@ try {
   assert.equal(await page.locator('[name="state"]').inputValue(), 'paused');
   await page.getByRole('button', { name: 'Reset demo session' }).click();
   assert.equal(await page.locator('[name="campaign"] option').count(), 2);
+  await checkHealthInteraction(page);
   await page.locator('#theme').selectOption('auto');
   await page.emulateMedia({ colorScheme: 'light' });
   await page.locator('html[data-theme="light"]').waitFor();
@@ -218,7 +425,11 @@ try {
   assert.equal(await page.locator('#theme').inputValue(), 'auto');
   assert.deepEqual(errors, []);
   assert.equal(audienceChecks, 6);
-  console.log(JSON.stringify({ commit, browser: browser.version(), layouts, audienceChecks, scans, violations: 0 }));
+  console.log(JSON.stringify({
+    commit, browser: browser.version(), layouts, audienceChecks, scans, violations: 0,
+    healthLayouts, healthReflows, healthRoles, healthScans,
+    manualReview: [...manualReview].sort(), healthManualReview: [...healthManualReview].sort(),
+  }));
 } finally {
   await browser.close();
   const closed = once(server, 'close');
