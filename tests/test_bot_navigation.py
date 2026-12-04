@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from itertools import count
+from time import monotonic
 from typing import cast
 from unittest.mock import AsyncMock, Mock
 
@@ -13,7 +14,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError, TelegramRetryAfter
 from aiogram.methods import AnswerCallbackQuery, EditMessageText, SendMessage
 from aiogram.types import CallbackQuery, Chat, Message, Update, User
-from parallel_bot import delivery, navigation
+from parallel_bot import delivery, navigation, screens
 from parallel_bot.copy import COPY
 from parallel_bot.delivery import SendRejected, SendResolution
 from parallel_bot.fixtures import FixtureSource, Quote, QuoteSource, QuoteUnavailable, Selection
@@ -162,6 +163,8 @@ class Harness:
         max_read_tasks: int = DEFAULT_MAX_READ_TASKS,
         max_handlers: int = DEFAULT_MAX_HANDLERS,
         max_handlers_per_session: int = DEFAULT_MAX_HANDLERS_PER_SESSION,
+        idle_timeout: float | None = None,
+        idle_clock: Callable[[], float] = monotonic,
     ) -> None:
         self.transport = FakeTransport()
         self.bot = Mock(spec=Bot, id=500)
@@ -184,6 +187,8 @@ class Harness:
             max_read_tasks=max_read_tasks,
             max_handlers=max_handlers,
             max_handlers_per_session=max_handlers_per_session,
+            idle_timeout=idle_timeout,
+            idle_clock=idle_clock,
         )
         self.dispatcher.include_router(create_router(navigation=self.navigation))
         self.ids = count(1000)
@@ -3803,5 +3808,439 @@ def test_notification_edit_cooldown_preserves_state_and_navigation(
         expected = "marketing_opted_in" if phase == "updating" else "marketing_opted_out"
         assert h.text().endswith(copy[expected])
         assert len(h.transport.sends) == 1 and not h.transport.lookups
+
+    asyncio.run(scenario())
+
+
+class IdleClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.mark.parametrize("timeout", [0, -0.1, True, "10", float("inf"), float("nan")])
+def test_idle_reclamation_requires_a_positive_finite_threshold(timeout: object) -> None:
+    with pytest.raises(ValueError, match="Session idle timeout must be finite and positive"):
+        BotNavigation(FakeTransport(), idle_timeout=cast(float, timeout))
+
+
+def test_idle_reclamation_is_disabled_by_default() -> None:
+    async def scenario() -> None:
+        clock = Mock(return_value=0.0)
+        h = Harness(max_sessions=1, idle_clock=clock)
+        await h.start()
+        first = h.current()
+        clock.return_value = 100_000.0
+
+        await h.start(user(OWNER + 1))
+        assert h.current() is first and len(h.transport.sends) == 1
+        assert not h.transport.edits and not h.transport.lookups
+        await h.press(COPY["ru"]["help"])
+        assert h.current().message_id == first.message_id
+        clock.assert_not_called()
+
+    asyncio.run(scenario())
+
+
+def test_idle_reclamation_requires_valid_new_start_at_threshold_under_pressure() -> None:
+    async def scenario() -> None:
+        clock = IdleClock()
+        h = Harness(max_sessions=2, idle_timeout=10, idle_clock=clock)
+        second, third = user(OWNER + 1), user(OWNER + 2)
+        await h.start()
+        original = h.current()
+        stale = h.tap(COPY["ru"]["help"]).model_copy(update={"data": "pv:stale"})
+
+        clock.now = 5.0
+        await h.start(second)
+        clock.now = 9.999
+        await h.start(third)
+        assert len(h.transport.sends) == 2
+
+        clock.now = 10.0
+        await h.feed(stale)
+        await h.feed(stale.model_copy(update={"from_user": third}))
+        await h.start(third, chat_id=OWNER)
+        assert len(h.transport.sends) == 2
+        assert h.current() is original and not h.transport.edits and not h.transport.lookups
+        await h.start(third)
+        assert [sent.chat_id for sent in h.transport.sends] == [OWNER, second.id, third.id]
+        assert h.current() is original and not h.transport.edits and not h.transport.lookups
+
+        await h.feed(h.tap(COPY["ru"]["help"], actor=second))
+        assert COPY["ru"]["help_text"] in h.text(second.id)
+        await h.feed(stale)
+        assert h.transport.answers[-1].text == COPY["ru"]["stale"]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("activity", ["tie", "callbacks", "start"])
+def test_idle_reclamation_selects_oldest_eligible_chat(activity: str) -> None:
+    async def scenario() -> None:
+        clock = IdleClock()
+        h = Harness(max_sessions=2, idle_timeout=10, idle_clock=clock)
+        older_id, newer_id, newcomer = user(), user(OWNER + 1), user(OWNER + 2)
+        await h.start(newer_id)
+        await h.start(older_id)
+        clock.now = 1.0
+        if activity == "callbacks":
+            await h.press(COPY["ru"]["help"])
+            await h.press(COPY["ru"]["back"])
+        elif activity == "start":
+            await h.start(older_id)
+        first_edit_count = len(h.transport.edits)
+        both = {actor.id: h.tap(COPY["ru"]["help"], actor=actor) for actor in (older_id, newer_id)}
+
+        clock.now = 11.0
+        await h.start(newcomer)
+        assert len(h.transport.edits) == first_edit_count
+        evicted = older_id if activity == "tie" else newer_id
+        retained = newer_id if activity == "tie" else older_id
+        await h.feed(both[evicted.id])
+        assert h.transport.answers[-1].text == COPY["ru"]["stale"]
+        await h.feed(both[retained.id])
+        assert h.transport.answers[-1].text is None
+        assert COPY["ru"]["help_text"] in h.text(retained.id)
+        assert len(h.transport.sends) == 3 and not h.transport.lookups
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("reuse_message_id", [False, True])
+def test_reclaimed_callback_stays_stale_after_same_chat_returns(
+    reuse_message_id: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Force the same frame nonce on both incarnations to exercise the generation.
+    monkeypatch.setattr(screens, "token_urlsafe", lambda _: "fixed-test-nonce")
+
+    async def scenario() -> None:
+        clock = IdleClock()
+        other = user(OWNER + 1)
+        h = Harness(max_sessions=1, idle_timeout=5.0, idle_clock=clock)
+        await h.start()
+        original = h.current()
+        old_action = h.tap(COPY["ru"]["profile"])
+        clock.now = 5.0
+        await h.start(other)
+        await h.feed(old_action)
+        assert h.transport.answers[-1].text == COPY["ru"]["stale"]
+        assert h.current() is original and not h.transport.edits
+
+        if reuse_message_id:
+            h.transport.ids = count(original.message_id)
+        clock.now = 10.0
+        await h.start()
+        current = h.current()
+        assert (current.message_id == original.message_id) is reuse_message_id
+        new_action = h.tap(COPY["ru"]["profile"])
+        assert old_action.data != new_action.data
+        for action in (old_action, old_action.model_copy(update={"message": current})):
+            await h.feed(action)
+            assert h.transport.answers[-1].text == COPY["ru"]["stale"]
+            assert h.current() is current and not h.transport.edits
+
+        await h.feed(new_action)
+        assert COPY["ru"]["profile_text"] in h.text()
+        assert [sent.chat_id for sent in h.transport.sends] == [OWNER, other.id, OWNER]
+        assert len(h.transport.edits) == 1 and not h.transport.lookups
+
+    asyncio.run(scenario())
+
+
+def test_idle_reclamation_keeps_session_if_keyboard_generation_is_exhausted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(navigation, "_MAX_SESSION_GENERATION", 1)
+
+    async def scenario() -> None:
+        clock = IdleClock()
+        h = Harness(max_sessions=1, idle_timeout=5.0, idle_clock=clock)
+        await h.start()
+        current = h.current()
+        clock.now = 5.0
+        await h.start(user(OWNER + 1))
+        assert h.current() is current and len(h.transport.sends) == 1
+        await h.press(COPY["ru"]["help"])
+        assert COPY["ru"]["help_text"] in h.text()
+        assert h.current().message_id == current.message_id and not h.transport.lookups
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "state", ["language", "opt_in", "opt_out", "membership", "away", "selected_home"]
+)
+def test_idle_reclamation_preserves_stateful_sessions(state: str) -> None:
+    async def scenario() -> None:
+        clock = IdleClock()
+        membership = MutableMembership(Membership.MEMBER)
+        h = Harness(
+            max_sessions=1,
+            idle_timeout=5.0,
+            idle_clock=clock,
+            onboarding=ChannelOnboarding(enabled=state == "membership"),
+            membership=membership,
+        )
+        copy = COPY["ru"]
+        await h.start()
+        if state == "language":
+            await h.open_languages()
+            await h.press("English")
+            await h.press(COPY["en"]["back"])
+        elif state in ("opt_in", "opt_out"):
+            await open_notifications(h)
+            await h.press(copy["marketing_enable" if state == "opt_in" else "marketing_disable"])
+            await h.press(copy["back"])
+            await h.press(copy["back"])
+        elif state == "away":
+            await h.press(copy["profile"])
+        elif state == "selected_home":
+            await h.press(copy["subscription"])
+            await h.press(copy["configure"])
+            await h.press(copy["days"].format(value="90"))
+            await h.press("3")
+            await h.press(copy["home"])
+            assert copy["home"] in h.text()
+
+        before = h.current()
+        edits = len(h.transport.edits)
+        clock.now = 50.0
+        await asyncio.gather(h.start(user(OWNER + 1)), h.start(user(OWNER + 2)))
+        assert h.current() is before
+        assert len(h.transport.sends) == 1 and len(h.transport.edits) == edits
+        assert not h.transport.lookups
+
+        await h.start()
+        assert h.current().message_id == before.message_id and len(h.transport.sends) == 1
+        assert not h.transport.lookups
+        if state == "membership":
+            assert membership.reads == [OWNER]
+        elif state == "language":
+            assert COPY["en"]["home"] in h.text()
+        elif state in ("opt_in", "opt_out"):
+            await open_notifications(h)
+            assert h.text().endswith(
+                copy["marketing_opted_in" if state == "opt_in" else "marketing_opted_out"]
+            )
+
+    asyncio.run(scenario())
+
+
+def test_overlapping_new_starts_cannot_share_a_reclaimed_slot() -> None:
+    async def scenario() -> None:
+        clock = IdleClock()
+        h = Harness(max_sessions=1, idle_timeout=5.0, idle_clock=clock)
+        await h.start()
+        clock.now = 5.0
+        accepted, rejected = user(OWNER + 1), user(OWNER + 2)
+        blocked = PausedAttempt()
+        h.transport.after_send = blocked
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(h.start(accepted))
+            await blocked.entered.wait()
+            try:
+                clock.now = 50.0
+                await h.start(rejected)
+                assert [sent.chat_id for sent in h.transport.sends] == [OWNER, accepted.id]
+                assert not h.transport.edits and not h.transport.lookups
+            finally:
+                blocked.release.set()
+
+        await h.feed(h.tap(COPY["ru"]["help"], actor=accepted))
+        assert COPY["ru"]["help_text"] in h.text(accepted.id)
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+def test_idle_reclamation_protects_active_callback_and_its_ack_after_cancellation() -> None:
+    async def scenario() -> None:
+        clock = IdleClock()
+        h = Harness(max_sessions=1, idle_timeout=5.0, idle_clock=clock)
+        other = user(OWNER + 1)
+        await h.start()
+        action = h.tap(COPY["ru"]["help"])
+        blocked = PausedAttempt()
+        h.transport.on_answer = blocked
+        async with asyncio.TaskGroup() as tasks:
+            callback = tasks.create_task(h.feed(action))
+            await blocked.entered.wait()
+            try:
+                clock.now = 50.0
+                await h.start(other)
+                assert len(h.transport.sends) == 1
+                callback.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await callback
+                await blocked.cancelled.wait()
+                await h.start(other)
+                assert len(h.transport.sends) == 1 and not h.transport.edits
+            finally:
+                blocked.release.set()
+
+        await blocked.finished.wait()
+        await asyncio.sleep(0)
+        await h.start(other)
+        assert [sent.chat_id for sent in h.transport.sends] == [OWNER, other.id]
+        assert not h.transport.edits and not h.transport.lookups
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+@pytest.mark.parametrize("interrupt", ["navigate", "cancel", "timeout"])
+def test_idle_reclamation_waits_for_detached_fixture_read(interrupt: str) -> None:
+    async def scenario() -> None:
+        clock = IdleClock()
+        other = user(OWNER + 1)
+        blocked = PausedAttempt()
+
+        class DelayedSubscription:
+            async def read_subscription(self, user_id: int, /) -> SubscriptionSnapshot:
+                await blocked(user_id)
+                return SUBSCRIPTION
+
+        h = Harness(
+            max_sessions=1,
+            idle_timeout=5.0,
+            idle_clock=clock,
+            subscription=DelayedSubscription(),
+            timeout=0.01 if interrupt == "timeout" else 1.0,
+        )
+        copy = COPY["ru"]
+        await h.start()
+        async with asyncio.TaskGroup() as tasks:
+            read = tasks.create_task(h.press(copy["subscription"]))
+            await blocked.entered.wait()
+            try:
+                if interrupt == "cancel":
+                    read.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await read
+                elif interrupt == "timeout":
+                    await read
+                await h.start()
+                await blocked.cancelled.wait()
+                home = h.current()
+                edits = len(h.transport.edits)
+
+                clock.now = 50.0
+                await h.start(other)
+                assert len(h.transport.sends) == 1 and len(h.transport.edits) == edits
+                assert h.current() is home and not h.transport.lookups
+            finally:
+                blocked.release.set()
+
+        await blocked.finished.wait()
+        await asyncio.sleep(0)
+        assert h.current() is home and len(h.transport.edits) == edits
+        await h.start(other)
+        clock.now = 55.0
+        await h.start()
+        assert h.current().message_id != home.message_id
+        assert COPY["ru"]["home"] in h.text()
+        assert [sent.chat_id for sent in h.transport.sends] == [OWNER, other.id, OWNER]
+        assert len(h.transport.edits) == edits and not h.transport.lookups
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+@pytest.mark.parametrize("mutation", ["send", "edit"])
+def test_idle_reclamation_preserves_uncertain_delivery_and_explicit_recovery(mutation: str) -> None:
+    async def scenario() -> None:
+        clock = IdleClock()
+        other = user(OWNER + 1)
+        blocked = PausedAttempt()
+        h = Harness(max_sessions=1, idle_timeout=5.0, idle_clock=clock)
+        if mutation == "edit":
+            await h.start()
+            h.transport.after_edit = blocked
+        else:
+            h.transport.after_send = blocked
+
+        async with asyncio.TaskGroup() as tasks:
+            owner = tasks.create_task(h.start())
+            await blocked.entered.wait()
+            try:
+                applied = h.current()
+                owner.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await owner
+                await blocked.cancelled.wait()
+                clock.now = 50.0
+                await h.start(other)
+                assert h.current() is applied and len(h.transport.sends) == 1
+                assert not h.transport.lookups and len(h.transport.edits) == (mutation == "edit")
+            finally:
+                blocked.release.set()
+
+        await blocked.finished.wait()
+        await h.start(other)
+        assert len(h.transport.sends) == 1 and not h.transport.lookups
+        assert len(h.transport.edits) == (mutation == "edit")
+
+        h.transport.after_edit = None
+        h.transport.after_send = None
+        original = h.transport.sends[0]
+        h.transport.send_resolutions[id(original)] = applied
+        await h.start()
+        assert h.current().message_id == applied.message_id
+        assert len(h.transport.sends) == 1
+        assert h.transport.edits[-1].message_id == applied.message_id
+        assert h.transport.lookups == ([original] if mutation == "send" else [])
+        await h.press(COPY["ru"]["help"])
+        assert COPY["ru"]["help_text"] in h.text()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
+
+
+def test_idle_reclamation_can_remove_an_exactly_rejected_initial_send() -> None:
+    async def reject(request: SendMessage) -> None:
+        raise SendRejected(request)
+
+    async def scenario() -> None:
+        clock = IdleClock()
+        other = user(OWNER + 1)
+        h = Harness(max_sessions=1, idle_timeout=5.0, idle_clock=clock)
+        h.transport.before_send = reject
+        await h.start()
+        assert not h.transport.messages
+        h.transport.before_send = None
+        clock.now = 5.0
+        await h.start(other)
+        assert COPY["ru"]["home"] in h.text(other.id)
+        assert [sent.chat_id for sent in h.transport.sends] == [OWNER, other.id]
+        assert not h.transport.edits and not h.transport.lookups
+
+    asyncio.run(scenario())
+
+
+def test_idle_reclamation_keeps_confirmed_home_until_cooldown_expires(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = IdleClock()
+    monkeypatch.setattr(delivery, "monotonic_ns", lambda: int(clock.now * 1_000_000_000))
+
+    async def limit(request: EditMessageText) -> None:
+        raise TelegramRetryAfter(request, "synthetic rate limit", retry_after=10)
+
+    async def scenario() -> None:
+        other = user(OWNER + 1)
+        h = Harness(max_sessions=1, idle_timeout=5.0, idle_clock=clock)
+        await h.start()
+        current = h.current()
+        h.transport.before_edit = limit
+        await h.start()
+        clock.now = 9.999
+        await h.start(other)
+        assert h.current() is current and len(h.transport.sends) == 1
+        assert len(h.transport.edits) == 1 and not h.transport.lookups
+
+        clock.now = 10.0
+        await h.start(other)
+        assert [sent.chat_id for sent in h.transport.sends] == [OWNER, other.id]
+        assert h.current() is current and len(h.transport.edits) == 1
+        assert not h.transport.lookups
 
     asyncio.run(scenario())

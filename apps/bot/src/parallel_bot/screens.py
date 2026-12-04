@@ -68,6 +68,7 @@ class Frame:
     text: str
     keyboard: InlineKeyboardMarkup
     choices: dict[str, View]
+    pristine_home: bool
 
 
 def _summary(view: View, copy: dict[str, str], language: str) -> list[str]:
@@ -245,7 +246,9 @@ def _registered_devices(view: View, copy: dict[str, str], language: str) -> list
     return [slots, measurement, "\n".join(entries) if entries else copy["devices_empty"]]
 
 
-def render(view: View, language: str, *, channel_url: str) -> Frame:
+def render(
+    view: View, language: str, *, channel_url: str, session_generation: int | None = None
+) -> Frame:
     copy = COPY[language]
     selection = view.selection
 
@@ -415,6 +418,8 @@ def render(view: View, language: str, *, channel_url: str) -> Frame:
         rows = [[navigate(Screen.HOME, "back")]]
 
     prefix = f"{CALLBACK_PREFIX}{token_urlsafe(12)}:"
+    if session_generation is not None:
+        prefix += f"{session_generation:x}:"
     choices: dict[str, View] = {}
     keyboard: list[list[InlineKeyboardButton]] = []
     for row in rows:
@@ -428,5 +433,8 @@ def render(view: View, language: str, *, channel_url: str) -> Frame:
             keys.append(InlineKeyboardButton(text=label, callback_data=data))
         keyboard.append(keys)
     return Frame(
-        "\n\n".join(filter(None, text)), InlineKeyboardMarkup(inline_keyboard=keyboard), choices
+        "\n\n".join(filter(None, text)),
+        InlineKeyboardMarkup(inline_keyboard=keyboard),
+        choices,
+        pristine_home=view == View(),
     )
