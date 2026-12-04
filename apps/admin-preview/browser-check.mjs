@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
-import { launchPinnedBrowser, verifyCiHead } from '../../design/preview/browser-tools.mjs';
+import { createAxeEvidence, launchPinnedBrowser, verifyCiHead } from '../../design/preview/browser-tools.mjs';
 import { label } from './copy.mjs';
 import { startAdminPreview } from './serve.mjs';
 
@@ -13,6 +13,10 @@ const server = await startAdminPreview({ port: 0 });
 const origin = `http://127.0.0.1:${server.address().port}`;
 const commit = verifyCiHead();
 const folder = process.env.EVIDENCE_DIR;
+const axe = createAxeEvidence({
+  surface: 'admin', commit, browser: browser.version(), directory: folder,
+  tags: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'],
+});
 const errors = [];
 let layouts = 0;
 let scans = 0;
@@ -68,23 +72,18 @@ async function capture(page, name) {
   await page.screenshot({ path: resolve(folder, name + '.png'), animations: 'disabled', fullPage: true });
 }
 
-async function scan(page, description, health = false) {
-  const { violations, incomplete } = await page.evaluate(async () => {
-    const result = await window.axe.run({
-      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
-    });
-    return {
-      violations: result.violations.map(rule => [rule.id, rule.nodes.map(node => node.target)]),
-      incomplete: result.incomplete.map(rule => rule.id),
-    };
-  });
+async function scan(page, description, screen, scenario = 'default') {
+  const locale = await page.locator('html').getAttribute('lang');
+  const theme = await page.locator('#theme').inputValue();
+  const role = await page.locator('#role').inputValue();
+  const { violations, incomplete } = await axe.scan(page, { locale, theme, screen, role, scenario });
   assert.deepEqual(violations, [], description);
-  for (const rule of incomplete) {
-    manualReview.add(rule);
-    if (health) healthManualReview.add(rule);
+  for (const node of incomplete) {
+    manualReview.add(node.rule);
+    if (screen === 'health') healthManualReview.add(node.rule);
   }
   scans++;
-  if (health) healthScans++;
+  if (screen === 'health') healthScans++;
 }
 
 const localizedHealth = (language, prefix, value) => label(
@@ -274,7 +273,11 @@ try {
               audienceChecks++;
             }
           }
-          if (width === 390 && ['overview', 'accounts', 'promotions'].includes(name)) await scan(page, description);
+          if (name === 'promotions') {
+            const preview = page.getByRole('group', { name: label(language, 'notification'), exact: true });
+            assert.ok(await preview.locator('[data-preview="message"]').isVisible(), description);
+          }
+          if (width === 390 && ['overview', 'accounts', 'promotions'].includes(name)) await scan(page, description, name);
           if (width === 1440 && language === 'ru' && theme === 'dark' && name === 'overview') await capture(page, 'overview-ru-dark');
           if (width === 390 && language === 'ar' && theme === 'light' && name === 'accounts') await capture(page, 'accounts-ar-light');
           if (name === 'health') {
@@ -282,7 +285,7 @@ try {
               await choose(page, 'healthScenario', choice);
               await assertHealth(page, language, choice);
               healthLayouts++;
-              if (width === 390) await scan(page, `${description} ${choice}`, true);
+              if (width === 390) await scan(page, `${description} ${choice}`, name, choice);
               if (width === 1440 && language === 'en' && theme === 'dark' && choice === 'unavailable') {
                 await capture(page, 'health-unavailable-en-dark');
               }
@@ -386,16 +389,16 @@ try {
   await section(page, 'support');
   await page.locator('summary').first().press('Enter');
   await page.getByText('DEMO-CASE-014').waitFor();
-  await scan(page, 'support');
+  await scan(page, 'support', 'support', 'expanded case');
   await page.locator('#role').selectOption('billing');
   await section(page, 'payments');
   assert.equal(await page.locator('.payment-list li').count(), 3);
   assert.equal(await page.locator('main button').count(), 0);
-  await scan(page, 'payments');
+  await scan(page, 'payments', 'payments');
   await page.locator('#role').selectOption('reviewer');
   await section(page, 'audit');
   assert.equal(await page.locator('main button').count(), 0);
-  await scan(page, 'audit');
+  await scan(page, 'audit', 'audit');
 
   await page.locator('#role').selectOption('admin');
   await section(page, 'promotions');
@@ -429,6 +432,7 @@ try {
     commit, browser: browser.version(), layouts, audienceChecks, scans, violations: 0,
     healthLayouts, healthReflows, healthRoles, healthScans,
     manualReview: [...manualReview].sort(), healthManualReview: [...healthManualReview].sort(),
+    axeEvidence: await axe.write(),
   }));
 } finally {
   await browser.close();

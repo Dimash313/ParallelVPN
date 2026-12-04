@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { helpTopics, languages, translate, formatMoney, formatNumber } from './locale.mjs';
 import { demo } from './demo.mjs';
-import { artifactDirectory, launchPinnedBrowser, report, verifyCiHead } from './browser-tools.mjs';
+import { artifactDirectory, createAxeEvidence, launchPinnedBrowser, report, verifyCiHead } from './browser-tools.mjs';
 import { measureArtContrast } from './contrast-check.mjs';
 import { previewUrl, startPreview } from './serve.mjs';
 
@@ -12,6 +12,10 @@ const commit = verifyCiHead();
 const require = createRequire(import.meta.url);
 const axeSource = require.resolve('axe-core/axe.min.js');
 const browser = await launchPinnedBrowser();
+const axe = createAxeEvidence({
+  surface: 'mini-app', commit, browser: browser.version(), directory: artifactDirectory,
+  tags: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+});
 const server = await startPreview({ port: 0, development: true });
 const base = previewUrl(server);
 assert.equal(server.address().address, '127.0.0.1');
@@ -835,12 +839,10 @@ try {
   let helpAutoLayouts = 0;
   let accessibilityScans = 0;
   const incompleteRules = new Set();
-  async function scan(matrix, label) {
-    const { violations, incomplete } = await matrix.evaluate(() => window.axe.run({
-      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
-    }));
-    assert.deepEqual(violations.map(rule => ({ id: rule.id, nodes: rule.nodes.map(node => node.target) })), [], label);
-    incomplete.forEach(rule => incompleteRules.add(rule.id));
+  async function scan(matrix, label, locale, theme, screen, scenario = 'default') {
+    const { violations, incomplete } = await axe.scan(matrix, { locale, theme, screen, scenario });
+    assert.deepEqual(violations, [], label);
+    incomplete.forEach(node => incompleteRules.add(node.rule));
     accessibilityScans++;
   }
   for (const settings of [
@@ -879,11 +881,11 @@ try {
             await assertNotificationLayout(matrix, language, label);
             notificationLayouts++;
           }
-          if (scanAccessibility) await scan(matrix, label);
+          if (scanAccessibility) await scan(matrix, label, language, theme, tab);
           if (tab === 'help') {
             await inspectExpandedHelp(matrix, language, label);
             helpLayouts++;
-            if (scanAccessibility) await scan(matrix, label + ' / expanded FAQ');
+            if (scanAccessibility) await scan(matrix, label + ' / expanded FAQ', language, theme, tab, 'expanded FAQ');
             if (scanAccessibility && language === 'ar' && theme === 'light' && process.env.CAPTURE) {
               await matrix.getByText(msg(language, 'faqRefunds'), { exact: true }).evaluate(node =>
                 node.scrollIntoView({ block: 'start' }));
@@ -900,13 +902,13 @@ try {
       await noOverflow(matrix, label);
       await assertNotificationLayout(matrix, language, label);
       notificationAutoLayouts++;
-      if (scanAccessibility) await scan(matrix, label);
+      if (scanAccessibility) await scan(matrix, label, language, 'auto', 'profile');
       await activate(matrix, 'help');
       const helpLabel = label.replace('/ profile /', '/ help /');
       assert.equal(await matrix.locator('html').getAttribute('data-theme'), 'light', helpLabel);
       await inspectExpandedHelp(matrix, language, helpLabel);
       helpAutoLayouts++;
-      if (scanAccessibility) await scan(matrix, helpLabel + ' / expanded FAQ');
+      if (scanAccessibility) await scan(matrix, helpLabel + ' / expanded FAQ', language, 'auto', 'help', 'expanded FAQ');
     }
     await matrix.context().close();
   }
@@ -922,6 +924,7 @@ try {
   assert.equal(accessibilityScans, 66);
   const artworkContrast = await measureArtContrast(browser, base);
   assert.deepEqual(issues, []);
+  const axeEvidence = await axe.write();
   await report('chromium.json', {
     commit,
     browser: browser.version(),
@@ -929,6 +932,7 @@ try {
     layouts, subscriptionLayouts, referralLayouts, notificationLayouts, notificationAutoLayouts, helpLayouts, helpAutoLayouts,
     darkContrast, lightContrast, artworkContrast,
     accessibility: { scans: accessibilityScans, violations: 0, manualReview: [...incompleteRules].sort() },
+    axeEvidence,
     functionality: 'PASS: supplied subscription, traffic, devices and payment states, device button selection and focus, configurable quotes and stale quote rejection, developer-only scenarios, zero versus unknown, retry, routes and Back, keyboard and skip link, dialog focus and device lifecycle, promo/Pulse, invitation link, native-share mock, and clipboard/manual fallbacks, FAQ, saved settings, RTL, Auto, worker and fallback frames and reduced motion; simulated visibility/battery and offscreen pause',
     notifications: 'PASS: explicit keyboard choices, focus, no requests or storage changes on selection, navigation and locale/theme retention, reload reset, unaffected offers and subscription controls',
     help: 'PASS: six localized native disclosures, keyboard and focus, tab navigation and Back, expanded reflow, no requests or storage changes on open or close',

@@ -14,9 +14,9 @@ const probes = [
 ];
 const panels = ['home', 'devices', 'bonuses', 'help', 'subscription'];
 
-async function textRanges(card) {
-  return card.evaluate(element => {
-    const copy = element.querySelector('.hero-copy, .sub-copy');
+async function textRanges(card, selector = '.hero-copy, .sub-copy') {
+  return card.evaluate((element, selector) => {
+    const copy = element.querySelector(selector);
     const bounds = element.getBoundingClientRect();
     const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
     const result = [];
@@ -36,7 +36,7 @@ async function textRanges(card) {
       }
     }
     return result;
-  });
+  }, selector);
 }
 
 function pixelContrast(png, regions) {
@@ -123,4 +123,29 @@ export async function measureArtContrast(browser, base) {
   }
   assert.ok(lowest.ratio >= 4.5, `Text over artwork below 4.5:1: ${JSON.stringify(lowest)}`);
   return { backgrounds, weakest: { ...lowest, ratio: Number(lowest.ratio.toFixed(2)) } };
+}
+
+export async function measureWebLeadContrast(page, locale, theme) {
+  const card = page.locator('.site-hero');
+  const selector = '.hero-copy > p';
+  await page.waitForFunction(theme => {
+    const canvas = document.querySelector('.site-hero canvas');
+    if (!canvas?.width || !canvas.height) return false;
+    const probe = new OffscreenCanvas(32, 32).getContext('2d');
+    probe.drawImage(canvas, 0, 0, 32, 32);
+    const pixels = probe.getImageData(0, 0, 32, 32).data;
+    return pixels.some((value, index) => index % 4 === 3 && value > 32 &&
+      (theme === 'dark' ? pixels[index - 3] > 128 : pixels[index - 3] < 128));
+  }, theme);
+  const regions = await textRanges(card, selector);
+  assert.ok(regions.length);
+  const screenshot = await card.screenshot({
+    scale: 'css', animations: 'disabled',
+    style: '.site-hero .hero-copy > p { -webkit-text-fill-color: transparent !important; }',
+  });
+  const { ratio, x, y, rgb: background } = pixelContrast(PNG.sync.read(screenshot), regions);
+  const foreground = regions[0].rgb;
+  const finding = { route: '/', target: selector, locale, theme, viewport: page.viewportSize(), foreground, background, x, y };
+  assert.ok(Number.isFinite(ratio) && ratio >= 4.5, `Web lead below 4.5:1: ${JSON.stringify({ ...finding, ratio })}`);
+  return { ...finding, ratio: Number(ratio.toFixed(2)) };
 }

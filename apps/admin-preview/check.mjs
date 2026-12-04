@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { translate } from '../../design/preview/locale.mjs';
 import { keys, label } from './copy.mjs';
 import { allowed, catalogFor, healthScenarios, newCampaign, newHealthPreview, newSession, rolePages,
   saveCampaign, saveCatalog, validateCampaign } from './model.mjs';
-import { viewHealth } from './views.mjs';
+import { viewHealth, viewPromotions } from './views.mjs';
+
+test('the notification preview retains a localized name on a group', () => {
+  for (const language of ['ru', 'en', 'ar']) {
+    const l = key => label(language, key);
+    const html = viewPromotions({ l, t: (key, values) => translate(language, key, values), number: String,
+      session: newSession(), draft: newCampaign() });
+    assert.ok(html.includes(`<div class="notification-card" role="group" aria-label="${l('notification')}">`), language);
+  }
+});
 
 test('all local strings and role pages have RU, EN and AR copy', () => {
   for (const language of ['ru', 'en', 'ar']) {

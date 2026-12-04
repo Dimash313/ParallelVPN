@@ -141,7 +141,7 @@ export function viewPromotions({ l, t, number, session, draft }) {
           ${input('subject', l('subject'), draft.subject, 'maxlength="80" dir="auto"')}
           <label class="field"><span>${l('message')}</span><textarea name="message" rows="3" maxlength="280" dir="auto">${escape(draft.message)}</textarea></label>
         </div>
-        <div class="notification-card" aria-label="${l('notification')}">
+        <div class="notification-card" role="group" aria-label="${l('notification')}">
           <div class="notification-meta"><span>ParallelVPN</span><span data-preview="channel"></span></div>
           <strong data-preview="subject" dir="auto"></strong><p data-preview="message" dir="auto"></p>
           <p class="notification-meta"><span data-preview="audience"></span><span data-preview="discount"></span></p>

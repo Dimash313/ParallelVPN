@@ -154,4 +154,5 @@ h3 { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
   .hero h1 { max-inline-size: 100%; }
   .hero-mark { display: none; }
   .hero .art { opacity: .58; }
+  .site-hero .geometry { opacity: .28; }
 }
